@@ -1,5 +1,5 @@
 import { Router } from "express";
-import auth from "../../middlewares/auth.js"; // আপনার প্রজেক্টের auth মিডলওয়্যারের সঠিক পাথ
+import { verifyJWT } from "../../middlewares/auth.middleware.js";
 import { LiabilitySourceController } from "./liabilitySource.controller.js";
 import { LiabilitySourceValidation } from "./liabilitySource.validation.js";
 
@@ -7,27 +7,27 @@ const router = Router();
 
 router.post(
   "/",
-  auth(),
+  verifyJWT,
   LiabilitySourceValidation.validateCreateSource,
   LiabilitySourceController.createSource
 );
 
 router.get(
   "/",
-  auth(),
+  verifyJWT,
   LiabilitySourceController.getAllSources
 );
 
 router.patch(
   "/:id",
-  auth(),
+  verifyJWT,
   LiabilitySourceValidation.validateUpdateSource,
   LiabilitySourceController.updateSource
 );
 
 router.delete(
   "/:id",
-  auth(),
+  verifyJWT,
   LiabilitySourceController.deleteSource
 );
 
