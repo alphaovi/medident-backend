@@ -1,7 +1,8 @@
-import mongoose from "mongoose";
+import mongoose, { Types } from "mongoose";
 import {
   IAssetItem,
   IAssets,
+  TAssetPaymentStatus,
   TDepreciationMode,
   TDepreciationPeriod,
 } from "./assets.interface.js";
@@ -11,16 +12,58 @@ import { AssetsSubGroup } from "../assetsSubGroup/assetsSubGroup.model.js";
 import { UserModel } from "../user/user.model.js";
 import { BanksDetailModel } from "../banksDetail/banksDetail.model.js";
 import { BanksDetailServices } from "../banksDetail/banksDetail.service.js";
+import { LiabilityGroup } from "../liabilityGroup/liabilityGroup.model.js";
+import { LiabilitySubgroup } from "../liabilitySubgroup/liabilitySubgroup.model.js";
+import { AddLiability } from "../addLiability/addLiability.model.js";
+import { generateLiabilityVoucherNo } from "../addLiability/addLiability.service.js";
 
-const round2 = (num: number): number => Number(num.toFixed(2));
+const round2 = (num: number): number => Number(Number(num).toFixed(2));
 
 const populateAssetsQuery = (query: any) =>
   query.populate([
     { path: "assetsGroup", select: "groupName" },
     { path: "assetsSubGroup", select: "subGroupName groupId" },
     { path: "paidBy", select: "name email role phone" },
-    { path: "paidFrom", select: "bankName accountNo accountName currentBalance user" },
+    {
+      path: "paidFrom",
+      select: "bankName accountNo accountName currentBalance user",
+    },
+    {
+      path: "linkedLiabilityId",
+      select:
+        "voucherNo principalAmount paidAmount dueAmount status sourceDetails",
+    },
   ]);
+
+// বাকিতে অ্যাসেট কিনলে ডিফল্ট Liability Group/Subgroup খুঁজে বের বা তৈরি করার হেল্পার
+const getOrCreateAssetLiabilityCategory = async () => {
+  const groupDoc = await LiabilityGroup.findOneAndUpdate(
+    { groupName: "Asset Purchase Liability" },
+    {
+      $setOnInsert: {
+        groupName: "Asset Purchase Liability",
+        description: "Auto-generated liabilities for credit asset purchases",
+        isActive: true,
+      },
+    },
+    { upsert: true, new: true }
+  );
+
+  const subGroupDoc = await LiabilitySubgroup.findOneAndUpdate(
+    { groupId: groupDoc._id, subGroupName: "Asset Purchase Due" },
+    {
+      $setOnInsert: {
+        groupId: groupDoc._id,
+        subGroupName: "Asset Purchase Due",
+        description: "Remaining payable balance for purchased assets",
+        isActive: true,
+      },
+    },
+    { upsert: true, new: true }
+  );
+
+  return { groupId: groupDoc._id, subGroupId: subGroupDoc._id };
+};
 
 const calculateElapsedPeriods = (
   purchaseDate: Date | string | undefined,
@@ -47,7 +90,6 @@ const calculateElapsedPeriods = (
     return Math.max(0, totalMonths);
   }
 
-  // yearly
   let years = now.getFullYear() - start.getFullYear();
   const hasAnniversaryPassed =
     now.getMonth() > start.getMonth() ||
@@ -183,7 +225,9 @@ const validateUserAndBankAccount = async (paidBy: unknown, paidFrom: unknown) =>
   }
 
   const bankOwnerId =
-    typeof bankDoc.user === "object" && bankDoc.user !== null && "_id" in bankDoc.user
+    typeof bankDoc.user === "object" &&
+    bankDoc.user !== null &&
+    "_id" in bankDoc.user
       ? String((bankDoc.user as any)._id)
       : String(bankDoc.user);
 
@@ -195,6 +239,34 @@ const validateUserAndBankAccount = async (paidBy: unknown, paidFrom: unknown) =>
 const createAssetsIntoDB = async (payload: IAssets) => {
   await validateGroupAndSubGroup(payload.assetsGroup, payload.assetsSubGroup);
 
+  const calculated = calculateAssetsData(payload.assets || []);
+  const grandTotal = calculated.grandTotalCost;
+
+  // যদি paidAmount আলাদাভাবে না পাঠানো হয়:
+  // paidFrom থাকলে পুরো টাকা নগদ পরিশোধ ধরা হবে, আর না থাকলে পুরো টাকা বাকি (due) ধরা হবে
+  const initialPaidAmount =
+    payload.paidAmount !== undefined
+      ? round2(Math.min(grandTotal, Math.max(0, Number(payload.paidAmount))))
+      : payload.paidFrom
+      ? grandTotal
+      : 0;
+
+  const dueAmount = round2(Math.max(0, grandTotal - initialPaidAmount));
+  const paymentStatus: TAssetPaymentStatus =
+    dueAmount <= 0 ? "paid" : initialPaidAmount > 0 ? "partial" : "due";
+
+  if (initialPaidAmount > 0 && !payload.paidFrom) {
+    throw new Error(
+      "Please select a bank/cash account (paidFrom) for the paid amount"
+    );
+  }
+
+  if (dueAmount > 0 && !payload.paidBy) {
+    throw new Error(
+      "Please select a responsible user (paidBy) to record the due asset liability"
+    );
+  }
+
   if (payload.paidBy && payload.paidFrom) {
     await validateUserAndBankAccount(payload.paidBy, payload.paidFrom);
   } else if (payload.paidFrom) {
@@ -204,37 +276,89 @@ const createAssetsIntoDB = async (payload: IAssets) => {
     }
   }
 
-  const calculated = calculateAssetsData(payload.assets || []);
   const firstPurchaseDate = calculated.assets[0]?.purchaseDate
     ? new Date(calculated.assets[0].purchaseDate)
     : new Date();
   const itemNames = calculated.assets.map((a) => a.assetName).join(", ");
 
-  // 1. ব্যাংক অ্যাকাউন্ট সিলেক্ট করা থাকলে ওই অ্যাকাউন্ট থেকে টাকা মাইনাস (-) হবে এবং ব্যাংক স্টেটমেন্টে সেভ হবে
-  if (payload.paidFrom && calculated.grandTotalCost > 0) {
+  // ১. নগদে যতটুকু পরিশোধ করা হয়েছে (initialPaidAmount), শুধুমাত্র ততটুকুই ব্যাংক থেকে মাইনাস (-) হবে
+  if (payload.paidFrom && initialPaidAmount > 0) {
     await BanksDetailServices.recordAssetPurchaseOutFromBank({
       bankId: payload.paidFrom,
-      amount: calculated.grandTotalCost,
+      amount: initialPaidAmount,
       date: firstPurchaseDate,
-      note: `Asset Purchase: ${itemNames}`,
+      note:
+        dueAmount > 0
+          ? `Asset Purchase Partial Payment: ${itemNames}`
+          : `Asset Purchase: ${itemNames}`,
     });
   }
 
+  let createdLiabilityId: Types.ObjectId | null = null;
+
   try {
+    const assetDocId = new mongoose.Types.ObjectId();
+
+    // ২. যদি বাকি টাকা (dueAmount > 0) থাকে, তবে অটোমেটিক AddLiability-তে যোগ হবে
+    if (dueAmount > 0 && payload.paidBy) {
+      const { groupId, subGroupId } = await getOrCreateAssetLiabilityCategory();
+      const voucherNo = await generateLiabilityVoucherNo();
+      const supplierLabel = payload.supplierName?.trim()
+        ? `${payload.supplierName.trim()} - `
+        : "";
+
+      const createdLiability = await AddLiability.create({
+        voucherNo,
+        date: firstPurchaseDate,
+        liabilityGroup: groupId,
+        liabilitySubgroup: subGroupId,
+        liabilityType: "asset_due",
+        liabilitySource: "Supplier",
+        sourceDetails: `${supplierLabel}Asset Purchase Due: ${itemNames}`,
+        user: payload.paidBy,
+        bankAccount: null,
+        assetRecordId: assetDocId,
+        principalAmount: dueAmount,
+        interestMode: "none",
+        interestValue: 0,
+        interestAmount: 0,
+        totalPayable: dueAmount,
+        paidPrincipal: 0,
+        paidInterest: 0,
+        paidAmount: 0,
+        dueAmount,
+        status: "due",
+        note: `Auto-generated from Asset Purchase (Total: ৳${grandTotal}, Paid: ৳${initialPaidAmount}, Due: ৳${dueAmount})`,
+        payments: [],
+        createdBy: payload.paidBy,
+      });
+
+      createdLiabilityId = createdLiability._id;
+    }
+
     const created = await Assets.create({
+      _id: assetDocId,
       assetsGroup: payload.assetsGroup,
       assetsSubGroup: payload.assetsSubGroup,
       ...(payload.paidBy ? { paidBy: payload.paidBy } : {}),
       ...(payload.paidFrom ? { paidFrom: payload.paidFrom } : {}),
+      supplierName: payload.supplierName?.trim() || "",
       ...calculated,
+      paidAmount: initialPaidAmount,
+      dueAmount,
+      paymentStatus,
+      linkedLiabilityId: createdLiabilityId,
     });
 
     return await populateAssetsQuery(Assets.findById(created._id));
   } catch (err) {
-    if (payload.paidFrom && calculated.grandTotalCost > 0) {
+    if (createdLiabilityId) {
+      await AddLiability.findByIdAndDelete(createdLiabilityId);
+    }
+    if (payload.paidFrom && initialPaidAmount > 0) {
       await BanksDetailServices.recordAssetSellDepositIntoBank({
         bankId: payload.paidFrom,
-        amount: calculated.grandTotalCost,
+        amount: initialPaidAmount,
         date: new Date(),
         note: "Rollback failed asset purchase creation",
       });
@@ -262,9 +386,17 @@ const getAllAssetsFromDB = async (query: Record<string, unknown> = {}) => {
     filter.paidFrom = query.paidFrom.trim();
   }
 
+  if (
+    typeof query.paymentStatus === "string" &&
+    ["paid", "partial", "due"].includes(query.paymentStatus)
+  ) {
+    filter.paymentStatus = query.paymentStatus;
+  }
+
   if (typeof query.searchTerm === "string" && query.searchTerm.trim()) {
     filter["assets.assetName"] = {
-      $regex: query.searchTerm.trim(),$options: "i",
+      $regex: query.searchTerm.trim(),
+      $options: "i",
     };
   }
 
@@ -300,6 +432,7 @@ const getAssetDepreciationReportFromDB = async (
       subGroupName,
       paidBy: record.paidBy,
       paidFrom: record.paidFrom,
+      paymentStatus: record.paymentStatus || "paid",
       assetName: item.assetName,
       assetCode: item.assetCode || "",
       purchaseDate: item.purchaseDate,
@@ -322,10 +455,16 @@ const getAssetDepreciationReportFromDB = async (
   const summary = {
     totalItems: reportItems.length,
     totalQuantity: round2(
-      reportItems.reduce((sum: number, r: any) => sum + Number(r.quantity || 0), 0)
+      reportItems.reduce(
+        (sum: number, r: any) => sum + Number(r.quantity || 0),
+        0
+      )
     ),
     grandTotalCost: round2(
-      reportItems.reduce((sum: number, r: any) => sum + Number(r.totalCost || 0), 0)
+      reportItems.reduce(
+        (sum: number, r: any) => sum + Number(r.totalCost || 0),
+        0
+      )
     ),
     totalDepreciatedAmount: round2(
       reportItems.reduce(
@@ -391,6 +530,9 @@ const getAssetTransactionReportFromDB = async (
         items: p.assets || [],
         quantity: p.totalQuantity || 0,
         amount: p.grandTotalCost || 0,
+        paidAmount: p.paidAmount ?? p.grandTotalCost ?? 0,
+        dueAmount: p.dueAmount ?? 0,
+        paymentStatus: p.paymentStatus || "paid",
         createdAt: p.createdAt,
       });
     });
@@ -485,6 +627,17 @@ const updateAssetsIntoDB = async (id: string, payload: Partial<IAssets>) => {
     return null;
   }
 
+  if (existingDoc.linkedLiabilityId) {
+    const linkedLiability = await AddLiability.findById(
+      existingDoc.linkedLiabilityId
+    );
+    if (linkedLiability && linkedLiability.paidAmount > 0 && payload.assets) {
+      throw new Error(
+        "Cannot modify asset cost because installment payments have already been made on the linked liability."
+      );
+    }
+  }
+
   const targetGroupId = payload.assetsGroup || existingDoc.assetsGroup;
   const targetSubGroupId = payload.assetsSubGroup || existingDoc.assetsSubGroup;
   const targetPaidBy = payload.paidBy || existingDoc.paidBy;
@@ -500,12 +653,28 @@ const updateAssetsIntoDB = async (id: string, payload: Partial<IAssets>) => {
 
   const oldBankId = existingDoc.paidFrom ? String(existingDoc.paidFrom) : null;
   const newBankId = targetPaidFrom ? String(targetPaidFrom) : null;
-  const oldTotal = Number(existingDoc.grandTotalCost || 0);
-  const newTotal = Number(calculated.grandTotalCost || 0);
+  const oldPaid = round2(
+    Number(existingDoc.paidAmount ?? existingDoc.grandTotalCost ?? 0)
+  );
+  const newPaid =
+    payload.paidAmount !== undefined
+      ? round2(
+          Math.min(
+            calculated.grandTotalCost,
+            Math.max(0, Number(payload.paidAmount))
+          )
+        )
+      : existingDoc.linkedLiabilityId
+      ? oldPaid
+      : calculated.grandTotalCost;
+
+  const newDue = round2(Math.max(0, calculated.grandTotalCost - newPaid));
+  const newPaymentStatus: TAssetPaymentStatus =
+    newDue <= 0 ? "paid" : newPaid > 0 ? "partial" : "due";
 
   if (oldBankId && newBankId) {
     if (oldBankId === newBankId) {
-      const diff = round2(newTotal - oldTotal);
+      const diff = round2(newPaid - oldPaid);
       if (diff > 0) {
         await BanksDetailServices.recordAssetPurchaseOutFromBank({
           bankId: newBankId,
@@ -524,33 +693,51 @@ const updateAssetsIntoDB = async (id: string, payload: Partial<IAssets>) => {
         });
       }
     } else {
-      if (newTotal > 0) {
+      if (newPaid > 0) {
         await BanksDetailServices.recordAssetPurchaseOutFromBank({
           bankId: newBankId,
-          amount: newTotal,
+          amount: newPaid,
           date: new Date(),
           referenceId: existingDoc._id,
           note: `Asset purchase moved to account (Ref: ${existingDoc._id})`,
         });
       }
-      if (oldTotal > 0) {
+      if (oldPaid > 0) {
         await BanksDetailServices.recordAssetSellDepositIntoBank({
           bankId: oldBankId,
-          amount: oldTotal,
+          amount: oldPaid,
           date: new Date(),
           referenceId: existingDoc._id,
           note: `Asset purchase refunded to old account (Ref: ${existingDoc._id})`,
         });
       }
     }
-  } else if (!oldBankId && newBankId && newTotal > 0) {
+  } else if (!oldBankId && newBankId && newPaid > 0) {
     await BanksDetailServices.recordAssetPurchaseOutFromBank({
       bankId: newBankId,
-      amount: newTotal,
+      amount: newPaid,
       date: new Date(),
       referenceId: existingDoc._id,
       note: `Asset purchase payment (Ref: ${existingDoc._id})`,
     });
+  }
+
+  // লিংকড লায়াবিলিটি আপডেট করা (যদি থাকে)
+  if (existingDoc.linkedLiabilityId) {
+    const linkedLiability = await AddLiability.findById(
+      existingDoc.linkedLiabilityId
+    );
+    if (linkedLiability && linkedLiability.paidAmount === 0) {
+      if (newDue <= 0) {
+        await AddLiability.findByIdAndDelete(linkedLiability._id);
+        existingDoc.linkedLiabilityId = null;
+      } else {
+        linkedLiability.principalAmount = newDue;
+        linkedLiability.totalPayable = newDue;
+        linkedLiability.dueAmount = newDue;
+        await linkedLiability.save();
+      }
+    }
   }
 
   const updated = await populateAssetsQuery(
@@ -561,7 +748,14 @@ const updateAssetsIntoDB = async (id: string, payload: Partial<IAssets>) => {
         assetsSubGroup: targetSubGroupId,
         ...(targetPaidBy ? { paidBy: targetPaidBy } : {}),
         ...(targetPaidFrom ? { paidFrom: targetPaidFrom } : {}),
+        ...(payload.supplierName !== undefined
+          ? { supplierName: payload.supplierName.trim() }
+          : {}),
         ...calculated,
+        paidAmount: newPaid,
+        dueAmount: newDue,
+        paymentStatus: newPaymentStatus,
+        linkedLiabilityId: existingDoc.linkedLiabilityId,
       },
       { new: true, runValidators: true }
     )
@@ -594,10 +788,22 @@ const addAssetItemIntoDB = async (docId: string, itemPayload: IAssetItem) => {
     });
   }
 
+  const nextPaid = round2(
+    Number(existingDoc.paidAmount ?? existingDoc.grandTotalCost ?? 0) + diff
+  );
+  const nextDue = round2(Math.max(0, calculated.grandTotalCost - nextPaid));
+  const nextStatus: TAssetPaymentStatus =
+    nextDue <= 0 ? "paid" : nextPaid > 0 ? "partial" : "due";
+
   const updated = await populateAssetsQuery(
     Assets.findByIdAndUpdate(
       docId,
-      { ...calculated },
+      {
+        ...calculated,
+        paidAmount: nextPaid,
+        dueAmount: nextDue,
+        paymentStatus: nextStatus,
+      },
       { new: true, runValidators: true }
     )
   );
@@ -637,10 +843,25 @@ const removeAssetItemFromDB = async (docId: string, itemId: string) => {
     });
   }
 
+  const nextPaid = round2(
+    Math.max(
+      0,
+      Number(existingDoc.paidAmount ?? existingDoc.grandTotalCost ?? 0) - diff
+    )
+  );
+  const nextDue = round2(Math.max(0, calculated.grandTotalCost - nextPaid));
+  const nextStatus: TAssetPaymentStatus =
+    nextDue <= 0 ? "paid" : nextPaid > 0 ? "partial" : "due";
+
   const updated = await populateAssetsQuery(
     Assets.findByIdAndUpdate(
       docId,
-      { ...calculated },
+      {
+        ...calculated,
+        paidAmount: nextPaid,
+        dueAmount: nextDue,
+        paymentStatus: nextStatus,
+      },
       { new: true, runValidators: true }
     )
   );
@@ -654,7 +875,23 @@ const deleteAssetsFromDB = async (id: string) => {
     return null;
   }
 
-  const refundAmount = Number(existingDoc.grandTotalCost || 0);
+  if (existingDoc.linkedLiabilityId) {
+    const linkedLiability = await AddLiability.findById(
+      existingDoc.linkedLiabilityId
+    );
+    if (linkedLiability) {
+      if (linkedLiability.paidAmount > 0) {
+        throw new Error(
+          "Cannot delete this asset because installment payments exist in PaidLiability. Delete those payments first."
+        );
+      }
+      await AddLiability.findByIdAndDelete(linkedLiability._id);
+    }
+  }
+
+  const refundAmount = Number(
+    existingDoc.paidAmount ?? existingDoc.grandTotalCost ?? 0
+  );
   if (existingDoc.paidFrom && refundAmount > 0) {
     await BanksDetailServices.recordAssetSellDepositIntoBank({
       bankId: existingDoc.paidFrom,

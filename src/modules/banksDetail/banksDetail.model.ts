@@ -3,7 +3,11 @@ import { IBanksDetail, IBankTransaction } from "./banksDetail.interface.js";
 
 const bankTransactionSchema = new Schema<IBankTransaction>(
   {
-    bankAccount: { type: Schema.Types.ObjectId, ref: "BanksDetail", required: true },
+    bankAccount: {
+      type: Schema.Types.ObjectId,
+      ref: "BanksDetail",
+      required: true,
+    },
     type: {
       type: String,
       enum: [
@@ -13,6 +17,8 @@ const bankTransactionSchema = new Schema<IBankTransaction>(
         "expense",
         "asset_purchase",
         "asset_sell",
+        "liability_in",
+        "liability_paid",
       ],
       required: true,
     },
@@ -23,8 +29,16 @@ const bankTransactionSchema = new Schema<IBankTransaction>(
     },
     amount: { type: Number, required: true },
     date: { type: Date, default: Date.now },
-    fromAccount: { type: Schema.Types.ObjectId, ref: "BanksDetail", default: null },
-    toAccount: { type: Schema.Types.ObjectId, ref: "BanksDetail", default: null },
+    fromAccount: {
+      type: Schema.Types.ObjectId,
+      ref: "BanksDetail",
+      default: null,
+    },
+    toAccount: {
+      type: Schema.Types.ObjectId,
+      ref: "BanksDetail",
+      default: null,
+    },
     referenceId: { type: Schema.Types.ObjectId, default: null },
     note: { type: String, default: "", trim: true },
   },
@@ -60,4 +74,7 @@ const banksDetailSchema = new Schema<IBanksDetail>(
   }
 );
 
-export const BanksDetailModel = model<IBanksDetail>("BanksDetail", banksDetailSchema);
+export const BanksDetailModel = model<IBanksDetail>(
+  "BanksDetail",
+  banksDetailSchema
+);

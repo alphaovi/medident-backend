@@ -23,6 +23,12 @@ import { AssetsGroupRoutes } from "./modules/assetsGroup/assetsGroup.route.js";
 import { AssetsSubGroupRoutes } from "./modules/assetsSubGroup/assetsSubGroup.route.js";
 import { AssetsSellRoutes } from "./modules/assetsSell/assetsSell.route.js";
 import { AssetsRoutes } from "./modules/assets/assets.route.js";
+import { LiabilityGroupRoutes } from "./modules/liabilityGroup/liabilityGroup.route.js";
+import { LiabilitySubgroupRoutes } from "./modules/liabilitySubgroup/liabilitySubgroup.route.js";
+import { AddLiabilityRoutes } from "./modules/addLiability/addLiability.route.js";
+import { PaidLiabilityRoutes } from "./modules/paidLiability/paidLiability.route.js";
+import { RecurringLiabilityRoutes } from "./modules/recurringLiability/recurringLiability.route.js";
+import { LiabilityListRoutes } from "./modules/liabilityList/liabilityList.route.js";
 
 const app: Application = express();
 
@@ -59,6 +65,13 @@ app.use("/api/v1/assets-group", AssetsGroupRoutes);
 app.use("/api/v1/assets-sub-group", AssetsSubGroupRoutes);
 app.use("/api/v1/assets-sell", AssetsSellRoutes);
 
+// আপনার অন্যান্য app.use("/api/v1/...", ...) লাইনগুলোর নিচে এগুলো বসান:
+app.use("/api/v1/liability-groups", LiabilityGroupRoutes);
+app.use("/api/v1/liability-subgroups", LiabilitySubgroupRoutes);
+app.use("/api/v1/add-liability", AddLiabilityRoutes);
+app.use("/api/v1/paid-liability", PaidLiabilityRoutes);
+app.use("/api/v1/recurring-liability", RecurringLiabilityRoutes);
+app.use("/api/v1/liability-list", LiabilityListRoutes);
 
 app.get("/", (req: Request, res: Response) => {
   res.status(200).send("Medident Backend is running successfully!");

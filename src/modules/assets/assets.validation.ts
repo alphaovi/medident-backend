@@ -18,6 +18,8 @@ export const createAssetsValidationSchema = z.object({
     assetsSubGroup: z.string().min(1, "Asset sub-group is required"),
     paidBy: z.string().optional().nullable(),
     paidFrom: z.string().optional().nullable(),
+    supplierName: z.string().trim().optional().default(""),
+    paidAmount: z.coerce.number().min(0).optional(),
     assets: z
       .array(assetItemValidationSchema)
       .min(1, "At least one asset item is required"),
@@ -30,6 +32,8 @@ export const updateAssetsValidationSchema = z.object({
     assetsSubGroup: z.string().optional(),
     paidBy: z.string().optional().nullable(),
     paidFrom: z.string().optional().nullable(),
+    supplierName: z.string().trim().optional(),
+    paidAmount: z.coerce.number().min(0).optional(),
     assets: z.array(assetItemValidationSchema).optional(),
   }),
 });

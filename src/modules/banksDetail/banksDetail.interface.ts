@@ -6,7 +6,9 @@ export type IBankTransactionType =
   | "transfer_out"
   | "expense"
   | "asset_purchase"
-  | "asset_sell";
+  | "asset_sell"
+  | "liability_in"
+  | "liability_paid";
 
 export type IBankTransactionDirection = "in" | "out";
 
@@ -30,6 +32,10 @@ export type IBanksDetail = Document & {
   branch?: string;
   details?: string;
   isActive?: boolean;
+  openingBalance?: number;
   currentBalance: number;
   transactions: IBankTransaction[];
 };
+
+// আপনার অন্য ফাইলে IBankDetail টাইপ নাম ব্যবহার হয়ে থাকলে সেটির জন্য অ্যালিয়াস
+export type IBankDetail = IBanksDetail;

@@ -103,6 +103,11 @@ const assetsSchema = new Schema<IAssetsDocument>(
       ref: "BanksDetail",
       default: null,
     },
+    supplierName: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     assets: {
       type: [assetItemSchema],
       validate: {
@@ -117,6 +122,24 @@ const assetsSchema = new Schema<IAssetsDocument>(
     grandTotalCost: {
       type: Number,
       default: 0,
+    },
+    paidAmount: {
+      type: Number,
+      default: 0,
+    },
+    dueAmount: {
+      type: Number,
+      default: 0,
+    },
+    paymentStatus: {
+      type: String,
+      enum: ["paid", "partial", "due"],
+      default: "paid",
+    },
+    linkedLiabilityId: {
+      type: Schema.Types.ObjectId,
+      ref: "AddLiability",
+      default: null,
     },
     totalDepreciatedAmount: {
       type: Number,

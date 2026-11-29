@@ -2,6 +2,7 @@ import { Document, Types } from "mongoose";
 
 export type TDepreciationPeriod = "monthly" | "yearly";
 export type TDepreciationMode = "percentage" | "amount";
+export type TAssetPaymentStatus = "paid" | "partial" | "due";
 
 export type IAssetItem = {
   _id?: Types.ObjectId;
@@ -30,11 +31,17 @@ export type IAssets = {
   assetsSubGroup: Types.ObjectId;
   paidBy?: Types.ObjectId | null;
   paidFrom?: Types.ObjectId | null;
+  supplierName?: string;
   assets: IAssetItem[];
 
-  // সামারি ফিল্ড
+  // সামারি ও পেমেন্ট ফিল্ড
   totalQuantity?: number;
   grandTotalCost?: number;
+  paidAmount?: number;
+  dueAmount?: number;
+  paymentStatus?: TAssetPaymentStatus;
+  linkedLiabilityId?: Types.ObjectId | null;
+
   totalDepreciatedAmount?: number;
   totalRemainingDepreciableAmount?: number;
 
