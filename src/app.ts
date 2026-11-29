@@ -29,6 +29,7 @@ import { AddLiabilityRoutes } from "./modules/addLiability/addLiability.route.js
 import { PaidLiabilityRoutes } from "./modules/paidLiability/paidLiability.route.js";
 import { RecurringLiabilityRoutes } from "./modules/recurringLiability/recurringLiability.route.js";
 import { LiabilityListRoutes } from "./modules/liabilityList/liabilityList.route.js";
+import { LiabilitySourceRoutes } from "./modules/liabilitySource/liabilitySource.route.js";
 
 const app: Application = express();
 
@@ -72,6 +73,7 @@ app.use("/api/v1/add-liability", AddLiabilityRoutes);
 app.use("/api/v1/paid-liability", PaidLiabilityRoutes);
 app.use("/api/v1/recurring-liability", RecurringLiabilityRoutes);
 app.use("/api/v1/liability-list", LiabilityListRoutes);
+app.use("/api/v1/liability-sources", LiabilitySourceRoutes);
 
 app.get("/", (req: Request, res: Response) => {
   res.status(200).send("Medident Backend is running successfully!");
