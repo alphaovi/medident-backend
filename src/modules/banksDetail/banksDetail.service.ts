@@ -132,6 +132,36 @@ const depositIntoBank = async (params: {
   return bank;
 };
 
+const recordSalesDepositIntoBank = async (params: {
+  bankId: Types.ObjectId | string;
+  amount: number;
+  date?: Date | string;
+  referenceId?: Types.ObjectId | string | null;
+  note?: string;
+}) => {
+  const bank = await BanksDetailModel.findById(params.bankId);
+  if (!bank) throw new Error("Selected bank/cash account not found");
+
+  const amount = round2(Number(params.amount || 0));
+  if (amount <= 0) return bank;
+
+  bank.currentBalance = round2(Number(bank.currentBalance || 0) + amount);
+  bank.transactions.push({
+    bankAccount: bank._id,
+    type: "deposit",
+    direction: "in",
+    amount,
+    date: params.date ? new Date(params.date) : new Date(),
+    referenceId: params.referenceId
+      ? new mongoose.Types.ObjectId(String(params.referenceId))
+      : null,
+    note: params.note || "Sales order payment deposit",
+  } as any);
+
+  await bank.save();
+  return bank;
+};
+
 const transferBetweenBanks = async (params: {
   fromBankId: Types.ObjectId | string;
   toBankId: Types.ObjectId | string;
@@ -326,7 +356,6 @@ const recordAssetSellDepositIntoBank = async (params: {
   return bank;
 };
 
-// Liability / Loan নিলে ব্যাংক অ্যাকাউন্টে টাকা প্লাস (+) হবে
 const recordLiabilityDepositIntoBank = async (params: {
   bankId: Types.ObjectId | string;
   amount: number;
@@ -360,7 +389,6 @@ const recordLiabilityDepositIntoBank = async (params: {
   return bank;
 };
 
-// Liability পরিশোধ করলে ব্যাংক অ্যাকাউন্ট থেকে টাকা মাইনাস (-) হবে
 const recordLiabilityPaymentOutFromBank = async (params: {
   bankId: Types.ObjectId | string;
   amount: number;
@@ -407,6 +435,7 @@ export const BanksDetailServices = {
   updateBankDetailIntoDB,
   deleteBankDetailFromDB,
   depositIntoBank,
+  recordSalesDepositIntoBank,
   transferBetweenBanks,
   recordExpenseOutFromBank,
   refundExpenseIntoBank,

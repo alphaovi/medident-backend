@@ -23,7 +23,7 @@ const getAllBankDetails = async (req: AuthRequest, res: Response, next: NextFunc
     if (!req.user) {
       return res.status(401).json({ success: false, message: "Unauthorized" });
     }
-    const result = await BanksDetailServices.getAllBankDetailsFromDB(req.user);
+    const result = await BanksDetailServices.getAllBankDetailsFromDB(req.user, req.query);
     return res.status(200).json({
       success: true,
       message: "Bank details fetched successfully",
@@ -39,8 +39,8 @@ const getSingleBankDetail = async (req: AuthRequest, res: Response, next: NextFu
     if (!req.user) {
       return res.status(401).json({ success: false, message: "Unauthorized" });
     }
-    const { id } = req.params;
-    const result = await BanksDetailServices.getSingleBankDetailFromDB(id, req.user);
+    const id = String(req.params.id);
+    const result = await BanksDetailServices.getSingleBankDetailFromDB(id);
     return res.status(200).json({
       success: true,
       message: "Bank detail fetched successfully",
@@ -56,8 +56,8 @@ const updateBankDetail = async (req: AuthRequest, res: Response, next: NextFunct
     if (!req.user) {
       return res.status(401).json({ success: false, message: "Unauthorized" });
     }
-    const { id } = req.params;
-    const result = await BanksDetailServices.updateBankDetailIntoDB(id, req.body, req.user);
+    const id = String(req.params.id);
+    const result = await BanksDetailServices.updateBankDetailIntoDB(id, req.body);
     return res.status(200).json({
       success: true,
       message: "Bank detail updated successfully",
@@ -73,8 +73,8 @@ const deleteBankDetail = async (req: AuthRequest, res: Response, next: NextFunct
     if (!req.user) {
       return res.status(401).json({ success: false, message: "Unauthorized" });
     }
-    const { id } = req.params;
-    const result = await BanksDetailServices.deleteBankDetailFromDB(id, req.user);
+    const id = String(req.params.id);
+    const result = await BanksDetailServices.deleteBankDetailFromDB(id);
     return res.status(200).json({
       success: true,
       message: "Bank detail deleted successfully",

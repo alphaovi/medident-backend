@@ -1,11 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import { SalesOrderServices } from "./salesOrder.service.js";
 
-// 1. Create Sales Order Controller with Console Logs
 const createSalesOrder = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    // console.log("📥 [BACKEND CONTROLLER] req.body received:", JSON.stringify(req.body, null, 2));
-
     const result = await SalesOrderServices.createSalesOrderIntoDB(req.body);
 
     return res.status(201).json({
@@ -19,7 +16,6 @@ const createSalesOrder = async (req: Request, res: Response, next: NextFunction)
   }
 };
 
-// 2. Get All Sales Orders Controller
 const getAllSalesOrders = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const result = await SalesOrderServices.getAllSalesOrdersFromDB();
@@ -33,10 +29,9 @@ const getAllSalesOrders = async (req: Request, res: Response, next: NextFunction
   }
 };
 
-// 3. Get Single Sales Order Controller
 const getSingleSalesOrder = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const result = await SalesOrderServices.getSingleSalesOrderFromDB(id);
     return res.status(200).json({
       success: true,
@@ -48,10 +43,9 @@ const getSingleSalesOrder = async (req: Request, res: Response, next: NextFuncti
   }
 };
 
-// 4. Update Sales Order Controller
 const updateSalesOrder = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const result = await SalesOrderServices.updateSalesOrderIntoDB(id, req.body);
     return res.status(200).json({
       success: true,
@@ -63,10 +57,9 @@ const updateSalesOrder = async (req: Request, res: Response, next: NextFunction)
   }
 };
 
-// 🟢 Add Payment Controller
 const addPaymentToSalesOrder = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const result = await SalesOrderServices.addPaymentToSalesOrderInDB(id, req.body);
     return res.status(200).json({
       success: true,
@@ -78,10 +71,9 @@ const addPaymentToSalesOrder = async (req: Request, res: Response, next: NextFun
   }
 };
 
-// 5. Update Order Status Controller
 const updateOrderStatus = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const { status } = req.body;
     const result = await SalesOrderServices.updateOrderStatusInDB(id, status);
     return res.status(200).json({
@@ -94,10 +86,9 @@ const updateOrderStatus = async (req: Request, res: Response, next: NextFunction
   }
 };
 
-// 6. Delete Sales Order Controller
 const deleteSalesOrder = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const result = await SalesOrderServices.deleteSalesOrderFromDB(id);
     return res.status(200).json({
       success: true,
@@ -109,10 +100,14 @@ const deleteSalesOrder = async (req: Request, res: Response, next: NextFunction)
   }
 };
 
-const getCustomerStatement = async (req, res) => {
+const getCustomerStatement = async (req: Request, res: Response) => {
   try {
-    const { customerId } = req.params;
-    const { fromDate, toDate, paymentStatus } = req.query;
+    const customerId = String(req.params.customerId);
+    const fromDate = req.query.fromDate ? String(req.query.fromDate) : undefined;
+    const toDate = req.query.toDate ? String(req.query.toDate) : undefined;
+    const paymentStatus = req.query.paymentStatus
+      ? String(req.query.paymentStatus)
+      : undefined;
 
     const result = await SalesOrderServices.getCustomerStatementFromDB({
       customerId,

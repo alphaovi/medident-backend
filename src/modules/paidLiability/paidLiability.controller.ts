@@ -41,9 +41,8 @@ const getAllPaidLiabilities = async (req: AuthRequest, res: Response) => {
 
 const getSinglePaidLiability = async (req: AuthRequest, res: Response) => {
   try {
-    const result = await PaidLiabilityService.getSinglePaidLiabilityFromDB(
-      req.params.id
-    );
+    const id = String(req.params.id);
+    const result = await PaidLiabilityService.getSinglePaidLiabilityFromDB(id);
     if (!result) {
       return res.status(404).json({
         success: false,
@@ -65,8 +64,9 @@ const getSinglePaidLiability = async (req: AuthRequest, res: Response) => {
 
 const updatePaidLiability = async (req: AuthRequest, res: Response) => {
   try {
+    const id = String(req.params.id);
     const result = await PaidLiabilityService.updatePaidLiabilityIntoDB(
-      req.params.id,
+      id,
       req.body
     );
     if (!result) {
@@ -90,9 +90,8 @@ const updatePaidLiability = async (req: AuthRequest, res: Response) => {
 
 const deletePaidLiability = async (req: AuthRequest, res: Response) => {
   try {
-    const result = await PaidLiabilityService.deletePaidLiabilityFromDB(
-      req.params.id
-    );
+    const id = String(req.params.id);
+    const result = await PaidLiabilityService.deletePaidLiabilityFromDB(id);
     if (!result) {
       return res.status(404).json({
         success: false,
