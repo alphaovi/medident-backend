@@ -13,7 +13,6 @@ export const getLiabilityListQueryValidationSchema = z.object({
     bankAccount: objectIdSchema.optional(),
     liabilityGroup: objectIdSchema.optional(),
     liabilitySubgroup: objectIdSchema.optional(),
-    liabilitySource: objectIdSchema.optional(),
     liabilityType: z.enum(["loan", "payable", "asset_due"]).optional(),
     status: z.enum(["due", "partial", "paid"]).optional(),
     onlyDue: z.enum(["true", "false"]).optional(),
@@ -26,20 +25,7 @@ export const getLiabilityListQueryValidationSchema = z.object({
 export const getDueLiabilitiesQueryValidationSchema = z.object({
   query: z.object({
     user: objectIdSchema.optional(),
-    liabilitySource: objectIdSchema.optional(),
     liabilityType: z.enum(["loan", "payable", "asset_due"]).optional(),
-  }),
-});
-
-export const getSourceWiseReportQueryValidationSchema = z.object({
-  query: z.object({
-    user: objectIdSchema.optional(),
-    liabilitySource: objectIdSchema.optional(),
-    liabilityType: z.enum(["loan", "payable", "asset_due"]).optional(),
-    status: z.enum(["due", "partial", "paid"]).optional(),
-    onlyDue: z.enum(["true", "false"]).optional(),
-    fromDate: z.string().optional(),
-    toDate: z.string().optional(),
   }),
 });
 

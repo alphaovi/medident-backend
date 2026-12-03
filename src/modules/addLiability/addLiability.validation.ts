@@ -16,8 +16,7 @@ export const createAddLiabilityValidationSchema = z.object({
       .enum(["loan", "payable", "asset_due"])
       .optional()
       .default("loan"),
-    liabilitySource: objectIdSchema,
-    sourceDetails: z.string().trim().min(1, "Purpose / source details are required"),
+    sourceDetails: z.string().trim().min(1, "Title / details are required"),
     user: objectIdSchema,
     bankAccount: objectIdSchema.optional().nullable(),
     expenseGroup: objectIdSchema.optional().nullable(),
@@ -44,7 +43,6 @@ export const updateAddLiabilityValidationSchema = z.object({
     date: z.union([z.string(), z.date()]).optional(),
     liabilityGroup: objectIdSchema.optional(),
     liabilitySubgroup: objectIdSchema.optional(),
-    liabilitySource: objectIdSchema.optional(),
     sourceDetails: z.string().trim().min(1).optional(),
     expenseGroup: objectIdSchema.optional().nullable(),
     expenseType: objectIdSchema.optional().nullable(),

@@ -1,7 +1,6 @@
 import { Document, Types } from "mongoose";
 
 export type TLiabilityType = "loan" | "payable" | "asset_due";
-export type TLiabilitySource = Types.ObjectId;
 export type TLiabilityStatus = "due" | "partial" | "paid";
 export type TInterestMode = "none" | "percentage" | "fixed";
 
@@ -33,11 +32,10 @@ export type IAddLiability = {
   liabilitySubgroup: Types.ObjectId;
 
   // loan = নগদ/ব্যাংক লোন (ব্যাংকে টাকা + হবে; পরিশোধে শুধু Interest Expense-এ যাবে)
-  // payable = বকেয়া বিল/ভাড়া/বেতন (পরিশোধে পুরো টাকা সিলেক্ট করা ExpenseGroup & ExpenseType-এ যাবে)
+  // payable = বকেয়া বিল/ভাড়া/ভেন্ডর বিল (পরিশোধে পুরো টাকা Expense-এ যাবে)
   // asset_due = বাকিতে অ্যাসেট কেনা (Assets মডেলের সাথে সিঙ্ক থাকবে)
   liabilityType: TLiabilityType;
-  liabilitySource: TLiabilitySource;
-  sourceDetails: string;
+  sourceDetails: string; // Title / Lender / Vendor / Bill Name
 
   // ইউজার ও ব্যাংক অ্যাকাউন্ট
   user: Types.ObjectId;
@@ -47,10 +45,8 @@ export type IAddLiability = {
   expenseGroup?: Types.ObjectId | null;
   expenseType?: Types.ObjectId | null;
 
-  // অ্যাসেট বা মাসিক অটো-বিলের রেফারেন্স
+  // অ্যাসেট রেফারেন্স
   assetRecordId?: Types.ObjectId | null;
-  recurringTemplateId?: Types.ObjectId | null;
-  billingMonth?: string; // যেমন: "2026-11" (মাসিক অটো-বিল ডুপ্লিকেট ঠেকাতে)
 
   // মূল টাকা, সুদ ও ব্যালেন্স হিসাব
   principalAmount: number;

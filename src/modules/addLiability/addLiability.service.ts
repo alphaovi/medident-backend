@@ -7,7 +7,6 @@ import {
 } from "./addLiability.interface.js";
 import { LiabilityGroup } from "../liabilityGroup/liabilityGroup.model.js";
 import { LiabilitySubgroup } from "../liabilitySubgroup/liabilitySubgroup.model.js";
-import { LiabilitySource } from "../liabilitySource/liabilitySource.model.js";
 import { UserModel } from "../user/user.model.js";
 import { BanksDetailModel } from "../banksDetail/banksDetail.model.js";
 import { BanksDetailServices } from "../banksDetail/banksDetail.service.js";
@@ -25,8 +24,6 @@ export const generateLiabilityVoucherNo = async (): Promise<string> => {
   return `LIB-${datePart}-${String(count + 1).padStart(4, "0")}`;
 };
 
-// ExpenseModel-এর সাথে সামঞ্জস্য রেখে অটোমেটিক Approved Expense তৈরির হেল্পার
-// (ব্যাংক ব্যালেন্স ইতিমধ্যে PaidLiability থেকে কাটা হয়েছে, তাই ডাবল টাকা কাটবে না)
 export const createAutoSyncedExpense = async (params: {
   amount: number;
   date: Date;
@@ -118,7 +115,6 @@ const populateAddLiabilityQuery = (query: any) =>
   query.populate([
     { path: "liabilityGroup", select: "groupName isActive" },
     { path: "liabilitySubgroup", select: "subGroupName groupId isActive" },
-    { path: "liabilitySource", select: "sourceName description isActive" },
     { path: "user", select: "name email role phone" },
     {
       path: "bankAccount",
@@ -140,7 +136,6 @@ const populateAddLiabilityQuery = (query: any) =>
     { path: "createdBy", select: "name email role" },
   ]);
 
-// ইউজার সিলেক্ট করলে ওই ইউজারের অধীনের সব ব্যাংক/ক্যাশ অ্যাকাউন্ট লোড করার ফাংশন
 const getUserBankAccountsFromDB = async (userId: string) => {
   if (!mongoose.isValidObjectId(userId)) {
     throw new Error("Invalid user ID");
@@ -243,11 +238,6 @@ const createAddLiabilityIntoDB = async (
     throw new Error("Selected Sub-Group does not belong to the selected Group");
   }
 
-  const sourceDoc = await LiabilitySource.findById(payload.liabilitySource);
-  if (!sourceDoc) {
-    throw new Error("Referenced Liability Source does not exist");
-  }
-
   const liabilityType: TLiabilityType =
     payload.liabilityType === "asset_due"
       ? "asset_due"
@@ -262,7 +252,6 @@ const createAddLiabilityIntoDB = async (
     );
   }
 
-  // loan হলে সিলেক্টেড ব্যাংক অ্যাকাউন্টে নগদ টাকা প্লাস (+) হবে
   const isCashOrBankInflow =
     liabilityType === "loan" && Boolean(payload.bankAccount);
 
@@ -312,13 +301,12 @@ const createAddLiabilityIntoDB = async (
     await validateUserAndBankOwnership(userDoc._id, payFromBankId, true);
   }
 
-  // ১. নগদ/ব্যাংক লোন হলে সিলেক্টেড ইউজারের ব্যাংক অ্যাকাউন্টে মূল টাকা (+) যোগ হবে
   if (isCashOrBankInflow && bankDoc && principalAmount > 0) {
     await BanksDetailServices.recordLiabilityDepositIntoBank({
       bankId: bankDoc._id,
       amount: principalAmount,
       date: entryDate,
-      note: `Liability Received (${voucherNo}) - ${sourceDoc.sourceName} (${payload.sourceDetails})`,
+      note: `Liability Received (${voucherNo}) - ${payload.sourceDetails}`,
     });
   }
 
@@ -346,7 +334,6 @@ const createAddLiabilityIntoDB = async (
         note: `Initial Liability Payment (${voucherNo})`,
       });
 
-      // বকেয়া বিল (payable) হলে পুরো পরিশোধিত টাকা Expense-এ যাবে; আর লোন হলে শুধু Interest Expense-এ যাবে
       const expenseSyncAmount =
         liabilityType === "payable" ? initialTotalPaid : paidInterest;
 
@@ -366,7 +353,7 @@ const createAddLiabilityIntoDB = async (
             liabilityType === "payable"
               ? subgroupDoc.subGroupName
               : "Loan Interest",
-          note: `Auto Expense for ${voucherNo} - ${sourceDoc.sourceName} (${payload.sourceDetails})`,
+          note: `Auto Expense for ${voucherNo} - ${payload.sourceDetails}`,
         });
       }
 
@@ -392,7 +379,6 @@ const createAddLiabilityIntoDB = async (
       liabilityGroup: groupDoc._id,
       liabilitySubgroup: subgroupDoc._id,
       liabilityType,
-      liabilitySource: sourceDoc._id,
       sourceDetails: payload.sourceDetails.trim(),
       user: userDoc._id,
       bankAccount: bankDoc ? bankDoc._id : null,
@@ -442,7 +428,6 @@ const createAddLiabilityIntoDB = async (
   }
 };
 
-// পরবর্তীতে ব্যাংকের চার্জ করা ইন্টারেস্ট যোগ করার ফাংশন (Add / Charge Bank Interest)
 const addInterestToLiabilityIntoDB = async (
   id: string,
   payload: { amount: number; date?: string | Date; note?: string },
@@ -514,12 +499,6 @@ const getAllAddLiabilitiesFromDB = async (query: Record<string, unknown> = {}) =
     filter.liabilitySubgroup = query.liabilitySubgroup;
   }
   if (
-    typeof query.liabilitySource === "string" &&
-    mongoose.isValidObjectId(query.liabilitySource)
-  ) {
-    filter.liabilitySource = query.liabilitySource;
-  }
-  if (
     typeof query.liabilityType === "string" &&
     ["loan", "payable", "asset_due"].includes(query.liabilityType)
   ) {
@@ -541,7 +520,7 @@ const getAllAddLiabilitiesFromDB = async (query: Record<string, unknown> = {}) =
     }
   }
   if (typeof query.searchTerm === "string" && query.searchTerm.trim()) {
-    const regex = { $regex: query.searchTerm.trim(), $options: "i" };
+    const regex = { $regex: query.searchTerm.trim(),$options: "i" };
     filter.$or = [{ voucherNo: regex }, { sourceDetails: regex }, { note: regex }];
   }
 
@@ -568,13 +547,6 @@ const updateAddLiabilityIntoDB = async (
   if (payload.liabilityGroup) updateDoc.liabilityGroup = payload.liabilityGroup;
   if (payload.liabilitySubgroup)
     updateDoc.liabilitySubgroup = payload.liabilitySubgroup;
-  if (payload.liabilitySource) {
-    const sourceDoc = await LiabilitySource.findById(payload.liabilitySource);
-    if (!sourceDoc) {
-      throw new Error("Referenced Liability Source does not exist");
-    }
-    updateDoc.liabilitySource = sourceDoc._id;
-  }
   if (payload.sourceDetails)
     updateDoc.sourceDetails = payload.sourceDetails.trim();
   if (payload.note !== undefined) updateDoc.note = payload.note.trim();
@@ -593,7 +565,6 @@ const updateAddLiabilityIntoDB = async (
     updateDoc.expenseType = nextExpType || null;
   }
 
-  // কারেন্ট বিলের মতো অটো-জেনারেটেড বিলে টাকার অঙ্ক পরে বসালে বা আপডেট করলে
   const nextPrincipal =
     payload.principalAmount !== undefined
       ? round2(Number(payload.principalAmount))

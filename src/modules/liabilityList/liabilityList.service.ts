@@ -1,7 +1,6 @@
 import mongoose from "mongoose";
 import { AddLiability } from "../addLiability/addLiability.model.js";
 import { round2 } from "../addLiability/addLiability.service.js";
-import { RecurringLiabilityService } from "../recurringLiability/recurringLiability.service.js";
 import {
   ILiabilityListResponse,
   ILiabilitySummary,
@@ -30,12 +29,6 @@ const buildFilterQuery = (query: Record<string, unknown> = {}) => {
     mongoose.isValidObjectId(query.liabilitySubgroup)
   ) {
     filter.liabilitySubgroup = query.liabilitySubgroup;
-  }
-  if (
-    typeof query.liabilitySource === "string" &&
-    mongoose.isValidObjectId(query.liabilitySource)
-  ) {
-    filter.liabilitySource = query.liabilitySource;
   }
   if (
     typeof query.liabilityType === "string" &&
@@ -126,16 +119,12 @@ const calculateSummary = (records: any[]): ILiabilitySummary => {
 const getLiabilityListWithSummaryFromDB = async (
   query: Record<string, unknown> = {}
 ): Promise<ILiabilityListResponse> => {
-  // লিস্ট লোড করার সময় চলমান মাসের কোনো মাসিক বিল (ভাড়া, বেতন, নেট, কারেন্ট) বাকি থাকলে অটো জেনারেট হবে
-  await RecurringLiabilityService.generateDueRecurringLiabilitiesForCurrentMonth();
-
   const filter = buildFilterQuery(query);
 
   const records = await AddLiability.find(filter)
     .populate([
       { path: "liabilityGroup", select: "groupName isActive" },
       { path: "liabilitySubgroup", select: "subGroupName groupId isActive" },
-      { path: "liabilitySource", select: "sourceName description isActive" },
       { path: "user", select: "name email role phone" },
       {
         path: "bankAccount",
@@ -145,7 +134,8 @@ const getLiabilityListWithSummaryFromDB = async (
       { path: "expenseType", select: "expenseTypeName isActive" },
       {
         path: "assetRecordId",
-        select: "assetsGroup assetsSubGroup grandTotalCost paidAmount dueAmount paymentStatus",
+        select:
+          "assetsGroup assetsSubGroup grandTotalCost paidAmount dueAmount paymentStatus",
       },
       { path: "interestLogs.addedBy", select: "name email" },
       { path: "payments.paidBy", select: "name email" },
@@ -164,8 +154,6 @@ const getLiabilityListWithSummaryFromDB = async (
 const getDueLiabilitiesForPaymentFromDB = async (
   query: Record<string, unknown> = {}
 ) => {
-  await RecurringLiabilityService.generateDueRecurringLiabilitiesForCurrentMonth();
-
   const filter: Record<string, unknown> = {
     status: { $in: ["due", "partial"] },
     dueAmount: { $gt: 0 },
@@ -173,13 +161,6 @@ const getDueLiabilitiesForPaymentFromDB = async (
 
   if (typeof query.user === "string" && mongoose.isValidObjectId(query.user)) {
     filter.user = query.user;
-  }
-
-  if (
-    typeof query.liabilitySource === "string" &&
-    mongoose.isValidObjectId(query.liabilitySource)
-  ) {
-    filter.liabilitySource = query.liabilitySource;
   }
 
   if (
@@ -193,7 +174,6 @@ const getDueLiabilitiesForPaymentFromDB = async (
     .populate([
       { path: "liabilityGroup", select: "groupName" },
       { path: "liabilitySubgroup", select: "subGroupName" },
-      { path: "liabilitySource", select: "sourceName" },
       { path: "user", select: "name email" },
       { path: "bankAccount", select: "bankName accountNo accountName" },
       { path: "expenseGroup", select: "expenseGroupName" },
@@ -202,125 +182,12 @@ const getDueLiabilitiesForPaymentFromDB = async (
     .sort({ date: 1 });
 };
 
-// সোর্স অনুযায়ী রিপোর্ট: কোন সোর্স মোট কত টাকা পাবে, কত শোধ হয়েছে এবং কী কী পারপাসে পাবে
-const getSourceWiseLiabilityReportFromDB = async (
-  query: Record<string, unknown> = {}
-) => {
-  await RecurringLiabilityService.generateDueRecurringLiabilitiesForCurrentMonth();
-
-  const matchStage: Record<string, any> = {};
-
-  if (
-    typeof query.liabilitySource === "string" &&
-    mongoose.isValidObjectId(query.liabilitySource)
-  ) {
-    matchStage.liabilitySource = new mongoose.Types.ObjectId(
-      query.liabilitySource
-    );
-  }
-
-  if (typeof query.user === "string" && mongoose.isValidObjectId(query.user)) {
-    matchStage.user = new mongoose.Types.ObjectId(query.user);
-  }
-
-  if (
-    typeof query.liabilityType === "string" &&
-    ["loan", "payable", "asset_due"].includes(query.liabilityType)
-  ) {
-    matchStage.liabilityType = query.liabilityType;
-  }
-
-  if (
-    typeof query.status === "string" &&
-    ["due", "partial", "paid"].includes(query.status)
-  ) {
-    matchStage.status = query.status;
-  } else if (query.onlyDue === "true" || query.onlyDue === true) {
-    matchStage.status = { $in: ["due", "partial"] };
-  }
-
-  if (query.fromDate || query.toDate) {
-    matchStage.date = {};
-    if (query.fromDate)
-      matchStage.date.$gte = new Date(String(query.fromDate));
-    if (query.toDate) {
-      const end = new Date(String(query.toDate));
-      end.setHours(23, 59, 59, 999);
-      matchStage.date.$lte = end;
-    }
-  }
-
-  return await AddLiability.aggregate([
-    { $match: matchStage },
-    {
-      $lookup: {
-        from: "liabilitysources",
-        localField: "liabilitySource",
-        foreignField: "_id",
-        as: "sourceInfo",
-      },
-    },
-    { $unwind: { path: "$sourceInfo", preserveNullAndEmptyArrays: true } },
-    {
-      $lookup: {
-        from: "liabilitygroups",
-        localField: "liabilityGroup",
-        foreignField: "_id",
-        as: "groupInfo",
-      },
-    },
-    { $unwind: { path: "$groupInfo", preserveNullAndEmptyArrays: true } },
-    {
-      $lookup: {
-        from: "liabilitysubgroups",
-        localField: "liabilitySubgroup",
-        foreignField: "_id",
-        as: "subGroupInfo",
-      },
-    },
-    { $unwind: { path: "$subGroupInfo", preserveNullAndEmptyArrays: true } },
-    { $sort: { date: -1 } },
-    {
-      $group: {
-        _id: "$liabilitySource",
-        sourceName: { $first: "$sourceInfo.sourceName" },
-        sourceDescription: { $first: "$sourceInfo.description" },
-        totalRecords: { $sum: 1 },
-        totalPrincipal: { $sum: "$principalAmount" },
-        totalInterest: { $sum: "$interestAmount" },
-        totalPayable: { $sum: "$totalPayable" },
-        totalPaid: { $sum: "$paidAmount" },
-        totalDue: { $sum: "$dueAmount" },
-        purposes: {
-          $push: {
-            liabilityId: "$_id",
-            voucherNo: "$voucherNo",
-            date: "$date",
-            liabilityType: "$liabilityType",
-            groupName: "$groupInfo.groupName",
-            subGroupName: "$subGroupInfo.subGroupName",
-            purposeDetails: "$sourceDetails",
-            principalAmount: "$principalAmount",
-            interestAmount: "$interestAmount",
-            totalPayable: "$totalPayable",
-            paidAmount: "$paidAmount",
-            dueAmount: "$dueAmount",
-            status: "$status",
-          },
-        },
-      },
-    },
-    { $sort: { totalDue: -1 } },
-  ]);
-};
-
 const getSingleLiabilityLedgerFromDB = async (id: string) => {
   if (!mongoose.isValidObjectId(id)) return null;
 
   return await AddLiability.findById(id).populate([
     { path: "liabilityGroup", select: "groupName description" },
     { path: "liabilitySubgroup", select: "subGroupName description" },
-    { path: "liabilitySource", select: "sourceName description" },
     { path: "user", select: "name email role phone" },
     {
       path: "bankAccount",
@@ -343,6 +210,5 @@ const getSingleLiabilityLedgerFromDB = async (id: string) => {
 export const LiabilityListService = {
   getLiabilityListWithSummaryFromDB,
   getDueLiabilitiesForPaymentFromDB,
-  getSourceWiseLiabilityReportFromDB,
   getSingleLiabilityLedgerFromDB,
 };

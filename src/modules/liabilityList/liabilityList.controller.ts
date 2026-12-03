@@ -36,26 +36,6 @@ const getDueLiabilitiesForPayment = async (req: AuthRequest, res: Response) => {
   }
 };
 
-const getSourceWiseLiabilityReport = async (
-  req: AuthRequest,
-  res: Response
-) => {
-  try {
-    const result =
-      await LiabilityListService.getSourceWiseLiabilityReportFromDB(req.query);
-    res.status(200).json({
-      success: true,
-      message: "Source-wise liability report retrieved successfully",
-      data: result,
-    });
-  } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      message: error?.message || "Failed to retrieve source-wise report",
-    });
-  }
-};
-
 const getSingleLiabilityLedger = async (req: AuthRequest, res: Response) => {
   try {
     const result = await LiabilityListService.getSingleLiabilityLedgerFromDB(
@@ -83,6 +63,5 @@ const getSingleLiabilityLedger = async (req: AuthRequest, res: Response) => {
 export const LiabilityListController = {
   getLiabilityListWithSummary,
   getDueLiabilitiesForPayment,
-  getSourceWiseLiabilityReport,
   getSingleLiabilityLedger,
 };

@@ -106,15 +106,9 @@ const addLiabilitySchema = new Schema<IAddLiabilityDocument>(
       default: "loan",
       index: true,
     },
-    liabilitySource: {
-      type: Schema.Types.ObjectId,
-      ref: "LiabilitySource",
-      required: [true, "Liability source is required"],
-      index: true,
-    },
     sourceDetails: {
       type: String,
-      required: [true, "Source details / purpose is required"],
+      required: [true, "Title / purpose details are required"],
       trim: true,
     },
     user: {
@@ -144,17 +138,6 @@ const addLiabilitySchema = new Schema<IAddLiabilityDocument>(
       ref: "Assets",
       default: null,
       index: true,
-    },
-    recurringTemplateId: {
-      type: Schema.Types.ObjectId,
-      ref: "RecurringLiability",
-      default: null,
-      index: true,
-    },
-    billingMonth: {
-      type: String,
-      trim: true,
-      default: "",
     },
     principalAmount: {
       type: Number,
