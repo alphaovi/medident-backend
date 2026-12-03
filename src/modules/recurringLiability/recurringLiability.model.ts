@@ -19,9 +19,10 @@ const recurringLiabilitySchema = new Schema<IRecurringLiabilityDocument>(
       required: true,
     },
     liabilitySource: {
-      type: String,
-      enum: ["Service", "Supplier", "Cash", "Bank"],
-      default: "Service",
+      type: Schema.Types.ObjectId,
+      ref: "LiabilitySource",
+      required: [true, "Liability source is required"],
+      index: true,
     },
     sourceDetails: {
       type: String,

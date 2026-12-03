@@ -16,8 +16,8 @@ export const createAddLiabilityValidationSchema = z.object({
       .enum(["loan", "payable", "asset_due"])
       .optional()
       .default("loan"),
-    liabilitySource: z.enum(["Service", "Supplier", "Cash", "Bank"]),
-    sourceDetails: z.string().trim().min(1, "Source details are required"),
+    liabilitySource: objectIdSchema,
+    sourceDetails: z.string().trim().min(1, "Purpose / source details are required"),
     user: objectIdSchema,
     bankAccount: objectIdSchema.optional().nullable(),
     expenseGroup: objectIdSchema.optional().nullable(),
@@ -44,7 +44,7 @@ export const updateAddLiabilityValidationSchema = z.object({
     date: z.union([z.string(), z.date()]).optional(),
     liabilityGroup: objectIdSchema.optional(),
     liabilitySubgroup: objectIdSchema.optional(),
-    liabilitySource: z.enum(["Service", "Supplier", "Cash", "Bank"]).optional(),
+    liabilitySource: objectIdSchema.optional(),
     sourceDetails: z.string().trim().min(1).optional(),
     expenseGroup: objectIdSchema.optional().nullable(),
     expenseType: objectIdSchema.optional().nullable(),
@@ -52,5 +52,18 @@ export const updateAddLiabilityValidationSchema = z.object({
     interestMode: z.enum(["none", "percentage", "fixed"]).optional(),
     interestValue: z.coerce.number().min(0).optional(),
     note: z.string().trim().optional(),
+  }),
+});
+
+export const addInterestToLiabilityValidationSchema = z.object({
+  params: z.object({
+    id: objectIdSchema,
+  }),
+  body: z.object({
+    date: z.union([z.string(), z.date()]).optional(),
+    amount: z.coerce
+      .number({ required_error: "Interest amount is required" })
+      .positive("Interest amount must be greater than 0"),
+    note: z.string().trim().optional().default(""),
   }),
 });

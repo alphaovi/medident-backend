@@ -6,6 +6,7 @@ import {
   getDueLiabilitiesQueryValidationSchema,
   getLiabilityLedgerValidationSchema,
   getLiabilityListQueryValidationSchema,
+  getSourceWiseReportQueryValidationSchema,
 } from "./liabilityList.validation.js";
 
 const router = Router();
@@ -22,6 +23,13 @@ router.get(
   verifyJWT,
   validateRequest(getDueLiabilitiesQueryValidationSchema),
   LiabilityListController.getDueLiabilitiesForPayment
+);
+
+router.get(
+  "/source-report",
+  verifyJWT,
+  validateRequest(getSourceWiseReportQueryValidationSchema),
+  LiabilityListController.getSourceWiseLiabilityReport
 );
 
 router.get(

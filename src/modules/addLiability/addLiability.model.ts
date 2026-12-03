@@ -1,8 +1,34 @@
 import { Schema, model } from "mongoose";
 import {
   IAddLiabilityDocument,
+  ILiabilityInterestLog,
   ILiabilityPaymentLog,
 } from "./addLiability.interface.js";
+
+const liabilityInterestLogSchema = new Schema<ILiabilityInterestLog>(
+  {
+    date: {
+      type: Date,
+      default: Date.now,
+    },
+    amount: {
+      type: Number,
+      required: true,
+      min: [0.01, "Interest amount must be greater than 0"],
+    },
+    note: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    addedBy: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+  },
+  { _id: true }
+);
 
 const liabilityPaymentLogSchema = new Schema<ILiabilityPaymentLog>(
   {
@@ -81,13 +107,14 @@ const addLiabilitySchema = new Schema<IAddLiabilityDocument>(
       index: true,
     },
     liabilitySource: {
-      type: String,
-      enum: ["Service", "Supplier", "Cash", "Bank"],
+      type: Schema.Types.ObjectId,
+      ref: "LiabilitySource",
       required: [true, "Liability source is required"],
+      index: true,
     },
     sourceDetails: {
       type: String,
-      required: [true, "Source details / provider name is required"],
+      required: [true, "Source details / purpose is required"],
       trim: true,
     },
     user: {
@@ -184,6 +211,10 @@ const addLiabilitySchema = new Schema<IAddLiabilityDocument>(
       type: String,
       trim: true,
       default: "",
+    },
+    interestLogs: {
+      type: [liabilityInterestLogSchema],
+      default: [],
     },
     payments: {
       type: [liabilityPaymentLogSchema],

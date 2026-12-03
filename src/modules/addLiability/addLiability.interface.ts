@@ -1,9 +1,17 @@
 import { Document, Types } from "mongoose";
 
 export type TLiabilityType = "loan" | "payable" | "asset_due";
-export type TLiabilitySource = "Service" | "Supplier" | "Cash" | "Bank";
+export type TLiabilitySource = Types.ObjectId;
 export type TLiabilityStatus = "due" | "partial" | "paid";
 export type TInterestMode = "none" | "percentage" | "fixed";
+
+export type ILiabilityInterestLog = {
+  _id?: Types.ObjectId;
+  date: Date;
+  amount: number;
+  note?: string;
+  addedBy?: Types.ObjectId | null;
+};
 
 export type ILiabilityPaymentLog = {
   _id?: Types.ObjectId;
@@ -58,6 +66,7 @@ export type IAddLiability = {
 
   status: TLiabilityStatus;
   note?: string;
+  interestLogs: ILiabilityInterestLog[];
   payments: ILiabilityPaymentLog[];
 
   createdBy?: Types.ObjectId | null;

@@ -7,6 +7,7 @@ import {
 } from "./addLiability.interface.js";
 import { LiabilityGroup } from "../liabilityGroup/liabilityGroup.model.js";
 import { LiabilitySubgroup } from "../liabilitySubgroup/liabilitySubgroup.model.js";
+import { LiabilitySource } from "../liabilitySource/liabilitySource.model.js";
 import { UserModel } from "../user/user.model.js";
 import { BanksDetailModel } from "../banksDetail/banksDetail.model.js";
 import { BanksDetailServices } from "../banksDetail/banksDetail.service.js";
@@ -24,7 +25,7 @@ export const generateLiabilityVoucherNo = async (): Promise<string> => {
   return `LIB-${datePart}-${String(count + 1).padStart(4, "0")}`;
 };
 
-// আপনার ExpenseModel-এর সাথে সামঞ্জস্য রেখে অটোমেটিক Approved Expense তৈরির হেল্পার
+// ExpenseModel-এর সাথে সামঞ্জস্য রেখে অটোমেটিক Approved Expense তৈরির হেল্পার
 // (ব্যাংক ব্যালেন্স ইতিমধ্যে PaidLiability থেকে কাটা হয়েছে, তাই ডাবল টাকা কাটবে না)
 export const createAutoSyncedExpense = async (params: {
   amount: number;
@@ -117,6 +118,7 @@ const populateAddLiabilityQuery = (query: any) =>
   query.populate([
     { path: "liabilityGroup", select: "groupName isActive" },
     { path: "liabilitySubgroup", select: "subGroupName groupId isActive" },
+    { path: "liabilitySource", select: "sourceName description isActive" },
     { path: "user", select: "name email role phone" },
     {
       path: "bankAccount",
@@ -129,6 +131,7 @@ const populateAddLiabilityQuery = (query: any) =>
       select:
         "assetsGroup assetsSubGroup grandTotalCost paidAmount dueAmount paymentStatus assets",
     },
+    { path: "interestLogs.addedBy", select: "name email" },
     { path: "payments.paidBy", select: "name email" },
     {
       path: "payments.paidFrom",
@@ -240,6 +243,11 @@ const createAddLiabilityIntoDB = async (
     throw new Error("Selected Sub-Group does not belong to the selected Group");
   }
 
+  const sourceDoc = await LiabilitySource.findById(payload.liabilitySource);
+  if (!sourceDoc) {
+    throw new Error("Referenced Liability Source does not exist");
+  }
+
   const liabilityType: TLiabilityType =
     payload.liabilityType === "asset_due"
       ? "asset_due"
@@ -254,12 +262,9 @@ const createAddLiabilityIntoDB = async (
     );
   }
 
-  // শুধুমাত্র loan হলেই ব্যাংক অ্যাকাউন্টে নগদ টাকা প্লাস (+) হবে
+  // loan হলে সিলেক্টেড ব্যাংক অ্যাকাউন্টে নগদ টাকা প্লাস (+) হবে
   const isCashOrBankInflow =
-    liabilityType === "loan" &&
-    (payload.liabilitySource === "Cash" ||
-      payload.liabilitySource === "Bank" ||
-      Boolean(payload.bankAccount));
+    liabilityType === "loan" && Boolean(payload.bankAccount);
 
   const { userDoc, bankDoc } = await validateUserAndBankOwnership(
     payload.user,
@@ -313,12 +318,24 @@ const createAddLiabilityIntoDB = async (
       bankId: bankDoc._id,
       amount: principalAmount,
       date: entryDate,
-      note: `Liability Received (${voucherNo}) - ${payload.sourceDetails}`,
+      note: `Liability Received (${voucherNo}) - ${sourceDoc.sourceName} (${payload.sourceDetails})`,
     });
   }
 
   let autoExpenseId: Types.ObjectId | null = null;
   const initialPaymentLogs: any[] = [];
+  const initialInterestLogs: any[] = [];
+
+  if (interestAmount > 0) {
+    initialInterestLogs.push({
+      date: entryDate,
+      amount: interestAmount,
+      note: `Initial interest (${interestMode}) on liability creation`,
+      addedBy: requester?.userId
+        ? new mongoose.Types.ObjectId(requester.userId)
+        : userDoc._id,
+    });
+  }
 
   try {
     if (initialTotalPaid > 0 && payFromBankId) {
@@ -349,7 +366,7 @@ const createAddLiabilityIntoDB = async (
             liabilityType === "payable"
               ? subgroupDoc.subGroupName
               : "Loan Interest",
-          note: `Auto Expense for ${voucherNo} (${payload.sourceDetails})`,
+          note: `Auto Expense for ${voucherNo} - ${sourceDoc.sourceName} (${payload.sourceDetails})`,
         });
       }
 
@@ -372,10 +389,10 @@ const createAddLiabilityIntoDB = async (
     const created = await AddLiability.create({
       voucherNo,
       date: entryDate,
-      liabilityGroup: payload.liabilityGroup,
-      liabilitySubgroup: payload.liabilitySubgroup,
+      liabilityGroup: groupDoc._id,
+      liabilitySubgroup: subgroupDoc._id,
       liabilityType,
-      liabilitySource: payload.liabilitySource,
+      liabilitySource: sourceDoc._id,
       sourceDetails: payload.sourceDetails.trim(),
       user: userDoc._id,
       bankAccount: bankDoc ? bankDoc._id : null,
@@ -393,6 +410,7 @@ const createAddLiabilityIntoDB = async (
       dueAmount,
       status: finalStatus,
       note: payload.note?.trim() || "",
+      interestLogs: initialInterestLogs,
       payments: initialPaymentLogs,
       createdBy: requester?.userId
         ? new mongoose.Types.ObjectId(requester.userId)
@@ -424,6 +442,53 @@ const createAddLiabilityIntoDB = async (
   }
 };
 
+// পরবর্তীতে ব্যাংকের চার্জ করা ইন্টারেস্ট যোগ করার ফাংশন (Add / Charge Bank Interest)
+const addInterestToLiabilityIntoDB = async (
+  id: string,
+  payload: { amount: number; date?: string | Date; note?: string },
+  requester?: IJwtPayload
+) => {
+  if (!mongoose.isValidObjectId(id)) {
+    throw new Error("Invalid Liability ID");
+  }
+
+  const existing = await AddLiability.findById(id);
+  if (!existing) return null;
+
+  const addedInterest = round2(Number(payload.amount || 0));
+  if (addedInterest <= 0) {
+    throw new Error("Interest amount must be greater than 0");
+  }
+
+  const chargeDate = payload.date ? new Date(payload.date) : new Date();
+
+  const nextInterestAmount = round2(existing.interestAmount + addedInterest);
+  const nextTotalPayable = round2(existing.totalPayable + addedInterest);
+  const nextDueAmount = round2(
+    Math.max(0, nextTotalPayable - existing.paidAmount)
+  );
+  const nextStatus: TLiabilityStatus =
+    nextDueAmount <= 0 ? "paid" : existing.paidAmount > 0 ? "partial" : "due";
+
+  existing.interestAmount = nextInterestAmount;
+  existing.totalPayable = nextTotalPayable;
+  existing.dueAmount = nextDueAmount;
+  existing.status = nextStatus;
+
+  existing.interestLogs.push({
+    date: chargeDate,
+    amount: addedInterest,
+    note: payload.note?.trim() || "Bank interest charged",
+    addedBy: requester?.userId
+      ? new mongoose.Types.ObjectId(requester.userId)
+      : existing.user,
+  });
+
+  await existing.save();
+
+  return await populateAddLiabilityQuery(AddLiability.findById(existing._id));
+};
+
 const getAllAddLiabilitiesFromDB = async (query: Record<string, unknown> = {}) => {
   const filter: Record<string, unknown> = {};
 
@@ -449,6 +514,12 @@ const getAllAddLiabilitiesFromDB = async (query: Record<string, unknown> = {}) =
     filter.liabilitySubgroup = query.liabilitySubgroup;
   }
   if (
+    typeof query.liabilitySource === "string" &&
+    mongoose.isValidObjectId(query.liabilitySource)
+  ) {
+    filter.liabilitySource = query.liabilitySource;
+  }
+  if (
     typeof query.liabilityType === "string" &&
     ["loan", "payable", "asset_due"].includes(query.liabilityType)
   ) {
@@ -459,9 +530,6 @@ const getAllAddLiabilitiesFromDB = async (query: Record<string, unknown> = {}) =
     ["due", "partial", "paid"].includes(query.status)
   ) {
     filter.status = query.status;
-  }
-  if (typeof query.liabilitySource === "string" && query.liabilitySource.trim()) {
-    filter.liabilitySource = query.liabilitySource.trim();
   }
   if (query.fromDate || query.toDate) {
     filter.date = {};
@@ -500,7 +568,13 @@ const updateAddLiabilityIntoDB = async (
   if (payload.liabilityGroup) updateDoc.liabilityGroup = payload.liabilityGroup;
   if (payload.liabilitySubgroup)
     updateDoc.liabilitySubgroup = payload.liabilitySubgroup;
-  if (payload.liabilitySource) updateDoc.liabilitySource = payload.liabilitySource;
+  if (payload.liabilitySource) {
+    const sourceDoc = await LiabilitySource.findById(payload.liabilitySource);
+    if (!sourceDoc) {
+      throw new Error("Referenced Liability Source does not exist");
+    }
+    updateDoc.liabilitySource = sourceDoc._id;
+  }
   if (payload.sourceDetails)
     updateDoc.sourceDetails = payload.sourceDetails.trim();
   if (payload.note !== undefined) updateDoc.note = payload.note.trim();
@@ -615,6 +689,7 @@ const deleteAddLiabilityFromDB = async (id: string) => {
 export const AddLiabilityService = {
   getUserBankAccountsFromDB,
   createAddLiabilityIntoDB,
+  addInterestToLiabilityIntoDB,
   getAllAddLiabilitiesFromDB,
   getSingleAddLiabilityFromDB,
   updateAddLiabilityIntoDB,

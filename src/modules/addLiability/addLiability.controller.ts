@@ -39,6 +39,32 @@ const createAddLiability = async (req: AuthRequest, res: Response) => {
   }
 };
 
+const addInterestToLiability = async (req: AuthRequest, res: Response) => {
+  try {
+    const result = await AddLiabilityService.addInterestToLiabilityIntoDB(
+      req.params.id,
+      req.body,
+      req.user
+    );
+    if (!result) {
+      return res.status(404).json({
+        success: false,
+        message: "Liability record not found",
+      });
+    }
+    res.status(200).json({
+      success: true,
+      message: "Bank interest added to liability successfully",
+      data: result,
+    });
+  } catch (error: any) {
+    res.status(400).json({
+      success: false,
+      message: error?.message || "Failed to add interest to liability",
+    });
+  }
+};
+
 const getAllAddLiabilities = async (req: AuthRequest, res: Response) => {
   try {
     const result = await AddLiabilityService.getAllAddLiabilitiesFromDB(
@@ -133,6 +159,7 @@ const deleteAddLiability = async (req: AuthRequest, res: Response) => {
 export const AddLiabilityController = {
   getUserBankAccounts,
   createAddLiability,
+  addInterestToLiability,
   getAllAddLiabilities,
   getSingleAddLiability,
   updateAddLiability,

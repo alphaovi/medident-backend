@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { RecurringLiability } from "./recurringLiability.model.js";
 import { AddLiability } from "../addLiability/addLiability.model.js";
+import { LiabilitySource } from "../liabilitySource/liabilitySource.model.js";
 import {
   generateLiabilityVoucherNo,
   round2,
@@ -11,6 +12,7 @@ const populateRecurringQuery = (query: any) =>
   query.populate([
     { path: "liabilityGroup", select: "groupName isActive" },
     { path: "liabilitySubgroup", select: "subGroupName groupId isActive" },
+    { path: "liabilitySource", select: "sourceName description isActive" },
     { path: "user", select: "name email role phone" },
     { path: "expenseGroup", select: "expenseGroupName isActive" },
     { path: "expenseType", select: "expenseTypeName isActive" },
@@ -78,6 +80,7 @@ const generateDueRecurringLiabilitiesForCurrentMonth = async () => {
         dueAmount: amount,
         status: "due",
         note: tpl.note || `Auto-generated monthly bill for ${currentMonth}`,
+        interestLogs: [],
         payments: [],
         createdBy: tpl.createdBy || tpl.user,
       });
@@ -100,11 +103,16 @@ const createRecurringLiabilityIntoDB = async (
   payload: Record<string, any>,
   requester?: IJwtPayload
 ) => {
+  const sourceDoc = await LiabilitySource.findById(payload.liabilitySource);
+  if (!sourceDoc) {
+    throw new Error("Referenced Liability Source does not exist");
+  }
+
   const created = await RecurringLiability.create({
     title: payload.title.trim(),
     liabilityGroup: payload.liabilityGroup,
     liabilitySubgroup: payload.liabilitySubgroup,
-    liabilitySource: payload.liabilitySource || "Service",
+    liabilitySource: sourceDoc._id,
     sourceDetails: payload.sourceDetails.trim(),
     user: payload.user,
     expenseGroup: payload.expenseGroup || null,
@@ -136,6 +144,12 @@ const getAllRecurringLiabilitiesFromDB = async (
   if (query.user && mongoose.isValidObjectId(String(query.user))) {
     filter.user = query.user;
   }
+  if (
+    query.liabilitySource &&
+    mongoose.isValidObjectId(String(query.liabilitySource))
+  ) {
+    filter.liabilitySource = query.liabilitySource;
+  }
   if (query.isActive !== undefined) {
     filter.isActive = query.isActive === "true" || query.isActive === true;
   }
@@ -155,6 +169,13 @@ const updateRecurringLiabilityIntoDB = async (
   payload: Record<string, any>
 ) => {
   const updateDoc: Record<string, any> = { ...payload };
+  if (payload.liabilitySource) {
+    const sourceDoc = await LiabilitySource.findById(payload.liabilitySource);
+    if (!sourceDoc) {
+      throw new Error("Referenced Liability Source does not exist");
+    }
+    updateDoc.liabilitySource = sourceDoc._id;
+  }
   if (payload.defaultAmount !== undefined) {
     updateDoc.defaultAmount = round2(Number(payload.defaultAmount));
   }

@@ -3,6 +3,7 @@ import { verifyJWT } from "../../middlewares/auth.middleware.js";
 import validateRequest from "../../middlewares/validateRequest.js";
 import { AddLiabilityController } from "./addLiability.controller.js";
 import {
+  addInterestToLiabilityValidationSchema,
   createAddLiabilityValidationSchema,
   updateAddLiabilityValidationSchema,
 } from "./addLiability.validation.js";
@@ -21,6 +22,14 @@ router.post(
   validateRequest(createAddLiabilityValidationSchema),
   AddLiabilityController.createAddLiability
 );
+
+router.post(
+  "/:id/add-interest",
+  verifyJWT,
+  validateRequest(addInterestToLiabilityValidationSchema),
+  AddLiabilityController.addInterestToLiability
+);
+
 router.get("/", verifyJWT, AddLiabilityController.getAllAddLiabilities);
 router.get("/:id", verifyJWT, AddLiabilityController.getSingleAddLiability);
 router.patch(

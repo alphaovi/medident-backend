@@ -12,10 +12,7 @@ export const createRecurringLiabilityValidationSchema = z.object({
     title: z.string().trim().min(2, "Title is required"),
     liabilityGroup: objectIdSchema,
     liabilitySubgroup: objectIdSchema,
-    liabilitySource: z
-      .enum(["Service", "Supplier", "Cash", "Bank"])
-      .optional()
-      .default("Service"),
+    liabilitySource: objectIdSchema,
     sourceDetails: z.string().trim().min(1, "Source details are required"),
     user: objectIdSchema,
     expenseGroup: objectIdSchema.optional().nullable(),
@@ -35,7 +32,7 @@ export const updateRecurringLiabilityValidationSchema = z.object({
     title: z.string().trim().min(2).optional(),
     liabilityGroup: objectIdSchema.optional(),
     liabilitySubgroup: objectIdSchema.optional(),
-    liabilitySource: z.enum(["Service", "Supplier", "Cash", "Bank"]).optional(),
+    liabilitySource: objectIdSchema.optional(),
     sourceDetails: z.string().trim().min(1).optional(),
     user: objectIdSchema.optional(),
     expenseGroup: objectIdSchema.optional().nullable(),
