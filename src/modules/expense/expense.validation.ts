@@ -7,6 +7,14 @@ const objectIdSchema = z
     message: "Invalid MongoDB ObjectId",
   });
 
+const nullableObjectIdSchema = z
+  .string()
+  .refine((val) => mongoose.isValidObjectId(val), {
+    message: "Invalid MongoDB ObjectId",
+  })
+  .nullable()
+  .optional();
+
 const expenseStatusSchema = z.enum(["pending", "hold", "approve"]);
 
 export const createExpenseValidationSchema = z.object({
@@ -20,7 +28,7 @@ export const createExpenseValidationSchema = z.object({
     expenseGroup: objectIdSchema,
     expenseType: objectIdSchema,
     paidBy: objectIdSchema,
-    paidFrom: objectIdSchema,
+    paidFrom: nullableObjectIdSchema,
     amount: z.coerce
       .number({ required_error: "Amount is required" })
       .positive("Amount must be greater than 0"),
@@ -43,7 +51,7 @@ export const updateExpenseValidationSchema = z.object({
     expenseGroup: objectIdSchema.optional(),
     expenseType: objectIdSchema.optional(),
     paidBy: objectIdSchema.optional(),
-    paidFrom: objectIdSchema.optional(),
+    paidFrom: nullableObjectIdSchema,
     amount: z.coerce.number().positive("Amount must be greater than 0").optional(),
     notes: z.string().trim().optional(),
     status: expenseStatusSchema.optional(),

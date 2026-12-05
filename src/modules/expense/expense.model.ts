@@ -1,7 +1,12 @@
-import { Schema, model } from "mongoose";
+import { Schema, model, Types } from "mongoose";
 import { IExpense } from "./expense.interface.js";
 
-const expenseSchema = new Schema<IExpense>(
+export type IExpenseExtended = IExpense & {
+  paidFrom?: Types.ObjectId | null;
+  linkedExpenseLiabilityId?: Types.ObjectId | null;
+};
+
+const expenseSchema = new Schema<IExpenseExtended>(
   {
     date: {
       type: Date,
@@ -27,7 +32,8 @@ const expenseSchema = new Schema<IExpense>(
     paidFrom: {
       type: Schema.Types.ObjectId,
       ref: "BanksDetail",
-      required: true,
+      required: false,
+      default: null,
       index: true,
     },
     amount: {
@@ -55,8 +61,13 @@ const expenseSchema = new Schema<IExpense>(
       type: Date,
       default: null,
     },
+    linkedExpenseLiabilityId: {
+      type: Schema.Types.ObjectId,
+      ref: "ExpenseLiability",
+      default: null,
+    },
   },
   { timestamps: true }
 );
 
-export const ExpenseModel = model<IExpense>("Expense", expenseSchema);
+export const ExpenseModel = model<IExpenseExtended>("Expense", expenseSchema);

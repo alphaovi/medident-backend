@@ -12,10 +12,8 @@ import { AssetsSubGroup } from "../assetsSubGroup/assetsSubGroup.model.js";
 import { UserModel } from "../user/user.model.js";
 import { BanksDetailModel } from "../banksDetail/banksDetail.model.js";
 import { BanksDetailServices } from "../banksDetail/banksDetail.service.js";
-import { LiabilityGroup } from "../liabilityGroup/liabilityGroup.model.js";
-import { LiabilitySubgroup } from "../liabilitySubgroup/liabilitySubgroup.model.js";
-import { AddLiability } from "../addLiability/addLiability.model.js";
-import { generateLiabilityVoucherNo } from "../addLiability/addLiability.service.js";
+import { AssetLiability } from "../assetLiability/assetLiability.model.js";
+import { generateAssetLiabilityVoucherNo } from "../assetLiability/assetLiability.service.js";
 
 const round2 = (num: number): number => Number(Number(num).toFixed(2));
 
@@ -30,40 +28,9 @@ const populateAssetsQuery = (query: any) =>
     },
     {
       path: "linkedLiabilityId",
-      select:
-        "voucherNo principalAmount paidAmount dueAmount status sourceDetails",
+      select: "voucherNo payableAmount paidAmount dueAmount status assetSummary",
     },
   ]);
-
-// বাকিতে অ্যাসেট কিনলে ডিফল্ট Liability Group/Subgroup খুঁজে বের বা তৈরি করার হেল্পার
-const getOrCreateAssetLiabilityCategory = async () => {
-  const groupDoc = await LiabilityGroup.findOneAndUpdate(
-    { groupName: "Asset Purchase Liability" },
-    {
-      $setOnInsert: {
-        groupName: "Asset Purchase Liability",
-        description: "Auto-generated liabilities for credit asset purchases",
-        isActive: true,
-      },
-    },
-    { upsert: true, new: true }
-  );
-
-  const subGroupDoc = await LiabilitySubgroup.findOneAndUpdate(
-    { groupId: groupDoc._id, subGroupName: "Asset Purchase Due" },
-    {
-      $setOnInsert: {
-        groupId: groupDoc._id,
-        subGroupName: "Asset Purchase Due",
-        description: "Remaining payable balance for purchased assets",
-        isActive: true,
-      },
-    },
-    { upsert: true, new: true }
-  );
-
-  return { groupId: groupDoc._id, subGroupId: subGroupDoc._id };
-};
 
 const calculateElapsedPeriods = (
   purchaseDate: Date | string | undefined,
@@ -242,8 +209,6 @@ const createAssetsIntoDB = async (payload: IAssets) => {
   const calculated = calculateAssetsData(payload.assets || []);
   const grandTotal = calculated.grandTotalCost;
 
-  // যদি paidAmount আলাদাভাবে না পাঠানো হয়:
-  // paidFrom থাকলে পুরো টাকা নগদ পরিশোধ ধরা হবে, আর না থাকলে পুরো টাকা বাকি (due) ধরা হবে
   const initialPaidAmount =
     payload.paidAmount !== undefined
       ? round2(Math.min(grandTotal, Math.max(0, Number(payload.paidAmount))))
@@ -261,12 +226,6 @@ const createAssetsIntoDB = async (payload: IAssets) => {
     );
   }
 
-  if (dueAmount > 0 && !payload.paidBy) {
-    throw new Error(
-      "Please select a responsible user (paidBy) to record the due asset liability"
-    );
-  }
-
   if (payload.paidBy && payload.paidFrom) {
     await validateUserAndBankAccount(payload.paidBy, payload.paidFrom);
   } else if (payload.paidFrom) {
@@ -281,7 +240,6 @@ const createAssetsIntoDB = async (payload: IAssets) => {
     : new Date();
   const itemNames = calculated.assets.map((a) => a.assetName).join(", ");
 
-  // ১. নগদে যতটুকু পরিশোধ করা হয়েছে (initialPaidAmount), শুধুমাত্র ততটুকুই ব্যাংক থেকে মাইনাস (-) হবে
   if (payload.paidFrom && initialPaidAmount > 0) {
     await BanksDetailServices.recordAssetPurchaseOutFromBank({
       bankId: payload.paidFrom,
@@ -299,41 +257,28 @@ const createAssetsIntoDB = async (payload: IAssets) => {
   try {
     const assetDocId = new mongoose.Types.ObjectId();
 
-    // ২. যদি বাকি টাকা (dueAmount > 0) থাকে, তবে অটোমেটিক AddLiability-তে যোগ হবে
-    if (dueAmount > 0 && payload.paidBy) {
-      const { groupId, subGroupId } = await getOrCreateAssetLiabilityCategory();
-      const voucherNo = await generateLiabilityVoucherNo();
-      const supplierLabel = payload.supplierName?.trim()
-        ? `${payload.supplierName.trim()} - `
-        : "";
-
-      const createdLiability = await AddLiability.create({
+    if (dueAmount > 0) {
+      const voucherNo = await generateAssetLiabilityVoucherNo();
+      const createdAssetLiability = await AssetLiability.create({
         voucherNo,
         date: firstPurchaseDate,
-        liabilityGroup: groupId,
-        liabilitySubgroup: subGroupId,
-        liabilityType: "asset_due",
-        liabilitySource: "Supplier",
-        sourceDetails: `${supplierLabel}Asset Purchase Due: ${itemNames}`,
-        user: payload.paidBy,
-        bankAccount: null,
         assetRecordId: assetDocId,
-        principalAmount: dueAmount,
-        interestMode: "none",
-        interestValue: 0,
-        interestAmount: 0,
-        totalPayable: dueAmount,
-        paidPrincipal: 0,
-        paidInterest: 0,
+        assetsGroup: payload.assetsGroup,
+        assetsSubGroup: payload.assetsSubGroup,
+        supplierName: payload.supplierName?.trim() || "",
+        assetSummary: itemNames,
+        totalAssetCost: grandTotal,
+        downPayment: initialPaidAmount,
+        payableAmount: dueAmount,
         paidAmount: 0,
         dueAmount,
         status: "due",
-        note: `Auto-generated from Asset Purchase (Total: ৳${grandTotal}, Paid: ৳${initialPaidAmount}, Due: ৳${dueAmount})`,
+        notes: `Asset Purchase Due (Total: ৳${grandTotal}, Down Payment: ৳${initialPaidAmount})`,
         payments: [],
-        createdBy: payload.paidBy,
+        createdBy: payload.paidBy || null,
       });
 
-      createdLiabilityId = createdLiability._id;
+      createdLiabilityId = createdAssetLiability._id;
     }
 
     const created = await Assets.create({
@@ -353,7 +298,7 @@ const createAssetsIntoDB = async (payload: IAssets) => {
     return await populateAssetsQuery(Assets.findById(created._id));
   } catch (err) {
     if (createdLiabilityId) {
-      await AddLiability.findByIdAndDelete(createdLiabilityId);
+      await AssetLiability.findByIdAndDelete(createdLiabilityId);
     }
     if (payload.paidFrom && initialPaidAmount > 0) {
       await BanksDetailServices.recordAssetSellDepositIntoBank({
@@ -628,7 +573,7 @@ const updateAssetsIntoDB = async (id: string, payload: Partial<IAssets>) => {
   }
 
   if (existingDoc.linkedLiabilityId) {
-    const linkedLiability = await AddLiability.findById(
+    const linkedLiability = await AssetLiability.findById(
       existingDoc.linkedLiabilityId
     );
     if (linkedLiability && linkedLiability.paidAmount > 0 && payload.assets) {
@@ -722,18 +667,18 @@ const updateAssetsIntoDB = async (id: string, payload: Partial<IAssets>) => {
     });
   }
 
-  // লিংকড লায়াবিলিটি আপডেট করা (যদি থাকে)
   if (existingDoc.linkedLiabilityId) {
-    const linkedLiability = await AddLiability.findById(
+    const linkedLiability = await AssetLiability.findById(
       existingDoc.linkedLiabilityId
     );
     if (linkedLiability && linkedLiability.paidAmount === 0) {
       if (newDue <= 0) {
-        await AddLiability.findByIdAndDelete(linkedLiability._id);
+        await AssetLiability.findByIdAndDelete(linkedLiability._id);
         existingDoc.linkedLiabilityId = null;
       } else {
-        linkedLiability.principalAmount = newDue;
-        linkedLiability.totalPayable = newDue;
+        linkedLiability.totalAssetCost = calculated.grandTotalCost;
+        linkedLiability.downPayment = newPaid;
+        linkedLiability.payableAmount = newDue;
         linkedLiability.dueAmount = newDue;
         await linkedLiability.save();
       }
@@ -876,16 +821,16 @@ const deleteAssetsFromDB = async (id: string) => {
   }
 
   if (existingDoc.linkedLiabilityId) {
-    const linkedLiability = await AddLiability.findById(
+    const linkedLiability = await AssetLiability.findById(
       existingDoc.linkedLiabilityId
     );
     if (linkedLiability) {
       if (linkedLiability.paidAmount > 0) {
         throw new Error(
-          "Cannot delete this asset because installment payments exist in PaidLiability. Delete those payments first."
+          "Cannot delete this asset because installment payments exist in Paid Liabilities. Reverse those payments first."
         );
       }
-      await AddLiability.findByIdAndDelete(linkedLiability._id);
+      await AssetLiability.findByIdAndDelete(linkedLiability._id);
     }
   }
 
