@@ -9,6 +9,11 @@ import { IJwtPayload } from "../user/user.interface.js";
 
 const round4 = (num: number): number => Number(Number(num).toFixed(4));
 
+const isAdminUser = (requester: IJwtPayload) => {
+  const role = requester.role?.toLowerCase();
+  return role === "admin" || role === "superadmin" || role === "super_admin";
+};
+
 const generateExpLiabilityVoucherNo = async (targetDate: Date): Promise<string> => {
   const month = String(targetDate.getMonth() + 1).padStart(2, "0");
   const year = targetDate.getFullYear();
@@ -124,7 +129,13 @@ const getAllExpenseLiabilitiesFromDB = async (query: Record<string, any> = {}) =
 
 const payExpenseLiabilityIntoDB = async (
   id: string,
-  payload: { bankAccount: string; paidAmount: number; date?: string; note?: string },
+  payload: {
+    paidByUser?: string;
+    bankAccount: string;
+    paidAmount: number;
+    date?: string;
+    note?: string;
+  },
   requester: IJwtPayload
 ) => {
   const doc = await ExpenseLiability.findById(id);
@@ -155,8 +166,16 @@ const payExpenseLiabilityIntoDB = async (
       ? String((bankDoc.user as any)._id)
       : String(bankDoc.user);
 
-  if (bankOwnerId !== String(requester.userId)) {
-    throw new Error("You can only pay from your logged-in user's bank account");
+  const admin = isAdminUser(requester);
+
+  // Admin না হলে শুধুমাত্র নিজের ব্যাংক অ্যাকাউন্ট থেকেই পেমেন্ট করতে পারবেন
+  if (!admin && bankOwnerId !== String(requester.userId)) {
+    throw new Error("Forbidden: You can only pay from your own bank account");
+  }
+
+  const effectivePayerId = admin ? payload.paidByUser || bankOwnerId : String(requester.userId);
+  if (admin && payload.paidByUser && bankOwnerId !== String(payload.paidByUser)) {
+    throw new Error("Selected bank account does not belong to the selected payer user");
   }
 
   const payDate = payload.date ? new Date(payload.date) : new Date();
@@ -181,7 +200,7 @@ const payExpenseLiabilityIntoDB = async (
   doc.payments.push({
     paymentVoucherNo,
     date: payDate,
-    paidByUser: new mongoose.Types.ObjectId(requester.userId),
+    paidByUser: new mongoose.Types.ObjectId(effectivePayerId),
     bankAccount: bankDoc._id,
     paidAmount: payAmt,
     note: payload.note?.trim() || "",
@@ -189,7 +208,7 @@ const payExpenseLiabilityIntoDB = async (
 
   if (doc.linkedExpenseId && isFullyPaid) {
     await ExpenseModel.findByIdAndUpdate(doc.linkedExpenseId, {
-      paidBy: new mongoose.Types.ObjectId(requester.userId),
+      paidBy: new mongoose.Types.ObjectId(effectivePayerId),
       paidFrom: bankDoc._id,
     });
   }
