@@ -64,7 +64,7 @@ const createExpenseLiabilityIntoDB = async (payload: any, requester: IJwtPayload
     ? `${userNote} (Via Liability • ${voucherNo})`
     : `${group.expenseGroupName} - ${type.expenseTypeName} (Via Liability • ${voucherNo})`;
 
-  // এন্ট্রি দেওয়ার সাথে সাথেই নির্বাচিত তারিখে Expense কালেকশনে নতুন এন্ট্রি তৈরি হবে
+  // শুরুতে Expense কালেকশনে 'pending' স্ট্যাটাসে তৈরি হবে; পরে Expense List থেকে approve/hold/pending আপডেট করা যাবে
   const createdExpense = await ExpenseModel.create({
     date: expenseDate,
     expenseGroup: group._id,
@@ -73,9 +73,9 @@ const createExpenseLiabilityIntoDB = async (payload: any, requester: IJwtPayload
     paidFrom: null,
     amount,
     notes: formattedExpenseNote,
-    status: "approve",
-    approvedBy: new mongoose.Types.ObjectId(requester.userId),
-    approvedAt: new Date(),
+    status: "pending",
+    approvedBy: null,
+    approvedAt: null,
     linkedExpenseLiabilityId: expLiabilityId,
   });
 
@@ -89,6 +89,7 @@ const createExpenseLiabilityIntoDB = async (payload: any, requester: IJwtPayload
       amount,
       paidAmount: 0,
       dueAmount: amount,
+      approvalStatus: "pending",
       status: "due",
       linkedExpenseId: createdExpense._id,
       notes: userNote,
@@ -110,6 +111,9 @@ const getAllExpenseLiabilitiesFromDB = async (query: Record<string, any> = {}) =
   } else if (query.onlyUnpaid === "true") {
     filter.status = { $in: ["due", "partial"] };
   }
+  if (query.approvalStatus && ["pending", "hold", "approve"].includes(query.approvalStatus)) {
+    filter.approvalStatus = query.approvalStatus;
+  }
   if (query.expenseGroup) filter.expenseGroup = query.expenseGroup;
   if (query.expenseType) filter.expenseType = query.expenseType;
 
@@ -125,6 +129,13 @@ const payExpenseLiabilityIntoDB = async (
 ) => {
   const doc = await ExpenseLiability.findById(id);
   if (!doc) throw new Error("Expense liability not found");
+
+  // শুধুমাত্র Expense List থেকে 'approve' হওয়ার পরই পেমেন্ট করা যাবে
+  if (doc.approvalStatus !== "approve") {
+    throw new Error(
+      `Cannot pay while expense status is "${doc.approvalStatus}". Please approve it from Expense List first.`
+    );
+  }
 
   if (doc.dueAmount <= 0 && doc.paidAmount >= doc.amount) {
     throw new Error("This expense liability is already fully paid");
