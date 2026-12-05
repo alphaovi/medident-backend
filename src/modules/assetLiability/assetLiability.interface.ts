@@ -18,12 +18,12 @@ export type IAssetLiability = {
   assetsGroup: Types.ObjectId;
   assetsSubGroup: Types.ObjectId;
   supplierName?: string;
-  assetSummary: string;
+  assetSummary?: string;
   totalAssetCost: number;
   downPayment: number;
-  payableAmount: number; // বকেয়া মূল টাকা
-  paidAmount: number;    // কিস্তিতে পরিশোধিত টাকা
-  dueAmount: number;     // অবশিষ্ট বকেয়া
+  payableAmount: number;
+  paidAmount: number;
+  dueAmount: number;
   status: "due" | "partial" | "paid";
   notes?: string;
   payments: TAssetLiabilityPayment[];

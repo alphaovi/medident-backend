@@ -21,7 +21,7 @@ const assetLiabilitySchema = new Schema<IAssetLiabilityDocument>(
     assetsGroup: { type: Schema.Types.ObjectId, ref: "AssetsGroup", required: true },
     assetsSubGroup: { type: Schema.Types.ObjectId, ref: "AssetsSubGroup", required: true },
     supplierName: { type: String, trim: true, default: "" },
-    assetSummary: { type: String, required: true, trim: true },
+    assetSummary: { type: String, required: false, trim: true, default: "" },
     totalAssetCost: { type: Number, required: true, min: 0 },
     downPayment: { type: Number, default: 0, min: 0 },
     payableAmount: { type: Number, required: true, min: 0.01 },
