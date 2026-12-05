@@ -69,7 +69,6 @@ const createExpenseLiabilityIntoDB = async (payload: any, requester: IJwtPayload
     ? `${userNote} (Via Liability • ${voucherNo})`
     : `${group.expenseGroupName} - ${type.expenseTypeName} (Via Liability • ${voucherNo})`;
 
-  // শুরুতে Expense কালেকশনে 'pending' স্ট্যাটাসে তৈরি হবে; পরে Expense List থেকে approve/hold/pending আপডেট করা যাবে
   const createdExpense = await ExpenseModel.create({
     date: expenseDate,
     expenseGroup: group._id,
@@ -141,11 +140,8 @@ const payExpenseLiabilityIntoDB = async (
   const doc = await ExpenseLiability.findById(id);
   if (!doc) throw new Error("Expense liability not found");
 
-  // শুধুমাত্র Expense List থেকে 'approve' হওয়ার পরই পেমেন্ট করা যাবে
-  if (doc.approvalStatus !== "approve") {
-    throw new Error(
-      `Cannot pay while expense status is "${doc.approvalStatus}". Please approve it from Expense List first.`
-    );
+  if (doc.approvalStatus === "hold") {
+    throw new Error("This expense is currently on HOLD. Please change status from Expense List first.");
   }
 
   if (doc.dueAmount <= 0 && doc.paidAmount >= doc.amount) {
@@ -181,7 +177,7 @@ const payExpenseLiabilityIntoDB = async (
   const payDate = payload.date ? new Date(payload.date) : new Date();
   const paymentVoucherNo = `PAY-EL-${Date.now().toString().slice(-6)}`;
 
-  // পেমেন্টের তারিখে ব্যাংক থেকে টাকা মাইনাস (-) হবে
+  // সিলেক্ট করা ব্যাংক অ্যাকাউন্ট থেকে টাকা মাইনাস (-) হবে
   await BanksDetailServices.recordExpenseOutFromBank({
     bankId: bankDoc._id,
     amount: payAmt,
@@ -196,6 +192,7 @@ const payExpenseLiabilityIntoDB = async (
 
   doc.paidAmount = nextPaid;
   doc.dueAmount = nextDue;
+  doc.approvalStatus = "approve";
   doc.status = isFullyPaid ? "paid" : nextPaid > 0 ? "partial" : "due";
   doc.payments.push({
     paymentVoucherNo,
@@ -206,10 +203,17 @@ const payExpenseLiabilityIntoDB = async (
     note: payload.note?.trim() || "",
   });
 
-  if (doc.linkedExpenseId && isFullyPaid) {
+  if (doc.linkedExpenseId) {
     await ExpenseModel.findByIdAndUpdate(doc.linkedExpenseId, {
-      paidBy: new mongoose.Types.ObjectId(effectivePayerId),
-      paidFrom: bankDoc._id,
+      status: "approve",
+      approvedBy: new mongoose.Types.ObjectId(requester.userId),
+      approvedAt: new Date(),
+      ...(isFullyPaid
+        ? {
+            paidBy: new mongoose.Types.ObjectId(effectivePayerId),
+            paidFrom: bankDoc._id,
+          }
+        : {}),
     });
   }
 
