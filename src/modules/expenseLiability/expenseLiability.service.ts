@@ -9,10 +9,27 @@ import { IJwtPayload } from "../user/user.interface.js";
 
 const round4 = (num: number): number => Number(Number(num).toFixed(4));
 
-const generateExpLiabilityVoucherNo = async (): Promise<string> => {
-  const year = new Date().getFullYear();
-  const count = await ExpenseLiability.countDocuments();
-  return `EL-${year}-${String(count + 1).padStart(4, "0")}-${Date.now().toString().slice(-3)}`;
+const generateExpLiabilityVoucherNo = async (targetDate: Date): Promise<string> => {
+  const month = String(targetDate.getMonth() + 1).padStart(2, "0");
+  const year = targetDate.getFullYear();
+  const prefix = `EL-${month}-${year}-`;
+
+  const lastDoc = await ExpenseLiability.findOne({
+    voucherNo: { $regex: `^${prefix}` },
+  })
+    .sort({ createdAt: -1 })
+    .select("voucherNo");
+
+  let nextSeq = 1;
+  if (lastDoc?.voucherNo) {
+    const lastPart = lastDoc.voucherNo.split("-").pop();
+    const parsed = Number(lastPart);
+    if (!Number.isNaN(parsed)) {
+      nextSeq = parsed + 1;
+    }
+  }
+
+  return `${prefix}${String(nextSeq).padStart(5, "0")}`;
 };
 
 const populateExpLiabilityQuery = (query: any) =>
@@ -39,11 +56,15 @@ const createExpenseLiabilityIntoDB = async (payload: any, requester: IJwtPayload
   if (amount <= 0) throw new Error("Amount must be greater than 0");
 
   const expenseDate = payload.date ? new Date(payload.date) : new Date();
-  const voucherNo = await generateExpLiabilityVoucherNo();
+  const voucherNo = await generateExpLiabilityVoucherNo(expenseDate);
   const expLiabilityId = new mongoose.Types.ObjectId();
-  const cleanNote = payload.notes?.trim() || "";
 
-  // এন্ট্রি দেওয়ার সাথে সাথেই নির্বাচিত তারিখে Expense কালেকশনে নতুন এন্ট্রি তৈরি হবে (শুধুমাত্র মূল নোটসহ)
+  const userNote = payload.notes?.trim() || "";
+  const formattedExpenseNote = userNote
+    ? `${userNote} (Via Liability • ${voucherNo})`
+    : `${group.expenseGroupName} - ${type.expenseTypeName} (Via Liability • ${voucherNo})`;
+
+  // এন্ট্রি দেওয়ার সাথে সাথেই নির্বাচিত তারিখে Expense কালেকশনে নতুন এন্ট্রি তৈরি হবে
   const createdExpense = await ExpenseModel.create({
     date: expenseDate,
     expenseGroup: group._id,
@@ -51,7 +72,7 @@ const createExpenseLiabilityIntoDB = async (payload: any, requester: IJwtPayload
     paidBy: new mongoose.Types.ObjectId(requester.userId),
     paidFrom: null,
     amount,
-    notes: cleanNote,
+    notes: formattedExpenseNote,
     status: "approve",
     approvedBy: new mongoose.Types.ObjectId(requester.userId),
     approvedAt: new Date(),
@@ -70,7 +91,7 @@ const createExpenseLiabilityIntoDB = async (payload: any, requester: IJwtPayload
       dueAmount: amount,
       status: "due",
       linkedExpenseId: createdExpense._id,
-      notes: cleanNote,
+      notes: userNote,
       payments: [],
       createdBy: new mongoose.Types.ObjectId(requester.userId),
     });
