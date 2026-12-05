@@ -41,8 +41,9 @@ const createExpenseLiabilityIntoDB = async (payload: any, requester: IJwtPayload
   const expenseDate = payload.date ? new Date(payload.date) : new Date();
   const voucherNo = await generateExpLiabilityVoucherNo();
   const expLiabilityId = new mongoose.Types.ObjectId();
+  const cleanNote = payload.notes?.trim() || "";
 
-  // এন্ট্রি দেওয়ার সাথে সাথেই নির্বাচিত তারিখে Expense কালেকশনে নতুন এন্ট্রি তৈরি হবে
+  // এন্ট্রি দেওয়ার সাথে সাথেই নির্বাচিত তারিখে Expense কালেকশনে নতুন এন্ট্রি তৈরি হবে (শুধুমাত্র মূল নোটসহ)
   const createdExpense = await ExpenseModel.create({
     date: expenseDate,
     expenseGroup: group._id,
@@ -50,9 +51,7 @@ const createExpenseLiabilityIntoDB = async (payload: any, requester: IJwtPayload
     paidBy: new mongoose.Types.ObjectId(requester.userId),
     paidFrom: null,
     amount,
-    notes: payload.notes?.trim()
-      ? `[Expense Liability: ${voucherNo}] ${payload.notes.trim()}`
-      : `[Expense Liability: ${voucherNo}] ${group.expenseGroupName} - ${type.expenseTypeName}`,
+    notes: cleanNote,
     status: "approve",
     approvedBy: new mongoose.Types.ObjectId(requester.userId),
     approvedAt: new Date(),
@@ -71,7 +70,7 @@ const createExpenseLiabilityIntoDB = async (payload: any, requester: IJwtPayload
       dueAmount: amount,
       status: "due",
       linkedExpenseId: createdExpense._id,
-      notes: payload.notes?.trim() || "",
+      notes: cleanNote,
       payments: [],
       createdBy: new mongoose.Types.ObjectId(requester.userId),
     });
