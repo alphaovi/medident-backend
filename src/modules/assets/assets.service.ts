@@ -14,8 +14,14 @@ import { BanksDetailModel } from "../banksDetail/banksDetail.model.js";
 import { BanksDetailServices } from "../banksDetail/banksDetail.service.js";
 import { AssetLiability } from "../assetLiability/assetLiability.model.js";
 import { generateAssetLiabilityVoucherNo } from "../assetLiability/assetLiability.service.js";
+import { IJwtPayload } from "../user/user.interface.js";
 
 const round2 = (num: number): number => Number(Number(num).toFixed(2));
+
+const isAdminUser = (requester?: IJwtPayload) => {
+  const role = requester?.role?.toLowerCase();
+  return role === "admin" || role === "superadmin" || role === "super_admin";
+};
 
 const populateAssetsQuery = (query: any) =>
   query.populate([
@@ -127,6 +133,7 @@ const calculateAssetsData = (items: IAssetItem[]) => {
 
     return {
       ...item,
+      assetName: item.assetName?.trim() || "",
       purchaseDate,
       quantity,
       unitPrice,
@@ -173,7 +180,11 @@ const validateGroupAndSubGroup = async (
   }
 };
 
-const validateUserAndBankAccount = async (paidBy: unknown, paidFrom: unknown) => {
+const validateUserAndBankAccount = async (
+  paidBy: unknown,
+  paidFrom: unknown,
+  requester?: IJwtPayload
+) => {
   if (!paidBy || !mongoose.isValidObjectId(String(paidBy))) {
     throw new Error("Valid user (paidBy) is required");
   }
@@ -201,9 +212,20 @@ const validateUserAndBankAccount = async (paidBy: unknown, paidFrom: unknown) =>
   if (bankOwnerId !== String(userDoc._id)) {
     throw new Error("Selected bank account does not belong to the selected user");
   }
+
+  if (requester && !isAdminUser(requester)) {
+    if (bankOwnerId !== String(requester.userId)) {
+      throw new Error(
+        "Forbidden: You can only pay from your own logged-in user bank account"
+      );
+    }
+  }
 };
 
-const createAssetsIntoDB = async (payload: IAssets) => {
+const createAssetsIntoDB = async (
+  payload: IAssets,
+  requester?: IJwtPayload
+) => {
   await validateGroupAndSubGroup(payload.assetsGroup, payload.assetsSubGroup);
 
   const calculated = calculateAssetsData(payload.assets || []);
@@ -222,24 +244,48 @@ const createAssetsIntoDB = async (payload: IAssets) => {
 
   if (initialPaidAmount > 0 && !payload.paidFrom) {
     throw new Error(
-      "Please select a bank/cash account (paidFrom) for the paid amount"
+      "Please select a bank/cash account (paidFrom) for the down payment amount"
     );
   }
 
-  if (payload.paidBy && payload.paidFrom) {
-    await validateUserAndBankAccount(payload.paidBy, payload.paidFrom);
-  } else if (payload.paidFrom) {
-    const bankDoc = await BanksDetailModel.findById(payload.paidFrom);
-    if (!bankDoc) {
-      throw new Error("Selected bank/cash account does not exist");
+  let effectivePaidBy = payload.paidBy;
+  if (initialPaidAmount > 0 && payload.paidFrom) {
+    if (requester && !isAdminUser(requester)) {
+      effectivePaidBy = new Types.ObjectId(requester.userId);
+    }
+    if (effectivePaidBy) {
+      await validateUserAndBankAccount(
+        effectivePaidBy,
+        payload.paidFrom,
+        requester
+      );
+    } else {
+      const bankDoc = await BanksDetailModel.findById(payload.paidFrom);
+      if (!bankDoc) {
+        throw new Error("Selected bank/cash account does not exist");
+      }
+      const bankOwnerId =
+        typeof bankDoc.user === "object" &&
+        bankDoc.user !== null &&
+        "_id" in bankDoc.user
+          ? String((bankDoc.user as any)._id)
+          : String(bankDoc.user);
+      if (requester && !isAdminUser(requester) && bankOwnerId !== String(requester.userId)) {
+        throw new Error("Forbidden: You can only pay from your own bank account");
+      }
+      effectivePaidBy = new Types.ObjectId(bankOwnerId);
     }
   }
 
   const firstPurchaseDate = calculated.assets[0]?.purchaseDate
     ? new Date(calculated.assets[0].purchaseDate)
     : new Date();
-  const itemNames = calculated.assets.map((a) => a.assetName).join(", ");
+  const itemNames = calculated.assets
+    .map((a) => a.assetName)
+    .filter(Boolean)
+    .join(", ");
 
+  // ডাউন পেমেন্ট বা নগদ পেমেন্ট থাকলে সিলেক্ট করা ব্যাংক অ্যাকাউন্ট থেকে টাকা মাইনাস (-) হবে
   if (payload.paidFrom && initialPaidAmount > 0) {
     await BanksDetailServices.recordAssetPurchaseOutFromBank({
       bankId: payload.paidFrom,
@@ -247,8 +293,8 @@ const createAssetsIntoDB = async (payload: IAssets) => {
       date: firstPurchaseDate,
       note:
         dueAmount > 0
-          ? `Asset Purchase Partial Payment: ${itemNames}`
-          : `Asset Purchase: ${itemNames}`,
+          ? `Asset Purchase Down Payment: ${itemNames || "Asset"}`
+          : `Asset Purchase: ${itemNames || "Asset"}`,
     });
   }
 
@@ -275,7 +321,9 @@ const createAssetsIntoDB = async (payload: IAssets) => {
         status: "due",
         notes: `Asset Purchase Due (Total: ৳${grandTotal}, Down Payment: ৳${initialPaidAmount})`,
         payments: [],
-        createdBy: payload.paidBy || null,
+        createdBy:
+          effectivePaidBy ||
+          (requester?.userId ? new Types.ObjectId(requester.userId) : null),
       });
 
       createdLiabilityId = createdAssetLiability._id;
@@ -285,8 +333,12 @@ const createAssetsIntoDB = async (payload: IAssets) => {
       _id: assetDocId,
       assetsGroup: payload.assetsGroup,
       assetsSubGroup: payload.assetsSubGroup,
-      ...(payload.paidBy ? { paidBy: payload.paidBy } : {}),
-      ...(payload.paidFrom ? { paidFrom: payload.paidFrom } : {}),
+      ...(initialPaidAmount > 0 && effectivePaidBy
+        ? { paidBy: effectivePaidBy }
+        : {}),
+      ...(initialPaidAmount > 0 && payload.paidFrom
+        ? { paidFrom: payload.paidFrom }
+        : {}),
       supplierName: payload.supplierName?.trim() || "",
       ...calculated,
       paidAmount: initialPaidAmount,
