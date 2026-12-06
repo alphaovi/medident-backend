@@ -1,44 +1,36 @@
 import { Router } from "express";
 import { EquityController } from "./equity.controller.js";
-import auth from "../../middlewares/auth.js";
-import { USER_ROLE } from "../user/user.constant.js";
+import { verifyJWT } from "../../middlewares/auth.middleware.js";
+import validateRequest from "../../middlewares/validateRequest.js";
+import { EquityValidation } from "./equity.validation.js";
 
 const router = Router();
 
 // ইক্যুইটি যোগ ও শেয়ারহোল্ডার লিস্ট (JWT Protected)
 router.post(
   "/",
-  auth(USER_ROLE.admin, USER_ROLE.superAdmin),
+  verifyJWT,
+  validateRequest(EquityValidation.addShareholderEquityValidationSchema),
   EquityController.addShareholderEquity
 );
-router.get(
-  "/",
-  auth(USER_ROLE.admin, USER_ROLE.superAdmin, USER_ROLE.user),
-  EquityController.getAllShareholders
-);
+router.get("/", verifyJWT, EquityController.getAllShareholders);
 
 // শেয়ার বিক্রি / হস্তান্তর এবং হিস্ট্রি (JWT Protected)
 router.post(
   "/sell-share",
-  auth(USER_ROLE.admin, USER_ROLE.superAdmin),
+  verifyJWT,
+  validateRequest(EquityValidation.sellShareValidationSchema),
   EquityController.sellShare
 );
-router.get(
-  "/transfers",
-  auth(USER_ROLE.admin, USER_ROLE.superAdmin, USER_ROLE.user),
-  EquityController.getAllShareTransfers
-);
+router.get("/transfers", verifyJWT, EquityController.getAllShareTransfers);
 
 // শেয়ারহোল্ডার ইনফো আপডেট ও ডিলিট (JWT Protected)
 router.patch(
   "/:id",
-  auth(USER_ROLE.admin, USER_ROLE.superAdmin),
+  verifyJWT,
+  validateRequest(EquityValidation.updateShareholderInfoValidationSchema),
   EquityController.updateShareholderInfo
 );
-router.delete(
-  "/:id",
-  auth(USER_ROLE.admin, USER_ROLE.superAdmin),
-  EquityController.deleteShareholderEquity
-);
+router.delete("/:id", verifyJWT, EquityController.deleteShareholderEquity);
 
 export const EquityRoutes = router;

@@ -1,11 +1,12 @@
-import { Request, Response } from "express";
+import { Response } from "express";
 import { EquityService } from "./equity.service.js";
+import { AuthRequest } from "../../middlewares/auth.middleware.js";
 
-const addShareholderEquity = async (req: Request, res: Response) => {
+const addShareholderEquity = async (req: AuthRequest, res: Response) => {
   try {
     const result = await EquityService.addShareholderEquityIntoDB(
       req.body,
-      (req as any).user
+      req.user
     );
     res.status(201).json({
       success: true,
@@ -20,7 +21,7 @@ const addShareholderEquity = async (req: Request, res: Response) => {
   }
 };
 
-const getAllShareholders = async (req: Request, res: Response) => {
+const getAllShareholders = async (req: AuthRequest, res: Response) => {
   try {
     const result = await EquityService.getAllShareholdersFromDB();
     res.status(200).json({
@@ -36,7 +37,7 @@ const getAllShareholders = async (req: Request, res: Response) => {
   }
 };
 
-const updateShareholderInfo = async (req: Request, res: Response) => {
+const updateShareholderInfo = async (req: AuthRequest, res: Response) => {
   try {
     const result = await EquityService.updateShareholderInfoIntoDB(
       req.params.id,
@@ -61,11 +62,11 @@ const updateShareholderInfo = async (req: Request, res: Response) => {
   }
 };
 
-const sellShare = async (req: Request, res: Response) => {
+const sellShare = async (req: AuthRequest, res: Response) => {
   try {
     const result = await EquityService.sellShareBetweenShareholdersIntoDB(
       req.body,
-      (req as any).user
+      req.user
     );
     res.status(201).json({
       success: true,
@@ -80,7 +81,7 @@ const sellShare = async (req: Request, res: Response) => {
   }
 };
 
-const getAllShareTransfers = async (req: Request, res: Response) => {
+const getAllShareTransfers = async (req: AuthRequest, res: Response) => {
   try {
     const result = await EquityService.getAllShareTransfersFromDB();
     res.status(200).json({
@@ -96,7 +97,7 @@ const getAllShareTransfers = async (req: Request, res: Response) => {
   }
 };
 
-const deleteShareholderEquity = async (req: Request, res: Response) => {
+const deleteShareholderEquity = async (req: AuthRequest, res: Response) => {
   try {
     const result = await EquityService.deleteShareholderEquityFromDB(
       req.params.id
