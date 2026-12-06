@@ -30,6 +30,7 @@ import { LiabilitySubgroupRoutes } from "./modules/liabilitySubgroup/liabilitySu
 import { CashLiabilityRoutes } from "./modules/cashLiability/cashLiability.route.js";
 import { ExpenseLiabilityRoutes } from "./modules/expenseLiability/expenseLiability.route.js";
 import { AssetLiabilityRoutes } from "./modules/assetLiability/assetLiability.route.js";
+import { EquityRoutes } from "./modules/equity/equity.route.js";
 
 const app: Application = express();
 
@@ -74,6 +75,8 @@ app.use("/api/v1/liability-subgroup", LiabilitySubgroupRoutes);
 app.use("/api/v1/cash-liability", CashLiabilityRoutes);
 app.use("/api/v1/expense-liability", ExpenseLiabilityRoutes);
 app.use("/api/v1/asset-liability", AssetLiabilityRoutes);
+app.use("/api/v1/equity", EquityRoutes);
+
 
 app.get("/", (req: Request, res: Response) => {
   res.status(200).send("Medident Backend is running successfully!");
