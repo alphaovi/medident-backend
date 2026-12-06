@@ -5,8 +5,9 @@ const assetItemSchema = new Schema<IAssetItem>(
   {
     assetName: {
       type: String,
-      required: [true, "Asset name is required"],
+      required: false,
       trim: true,
+      default: "",
     },
     assetCode: {
       type: String,
@@ -138,7 +139,7 @@ const assetsSchema = new Schema<IAssetsDocument>(
     },
     linkedLiabilityId: {
       type: Schema.Types.ObjectId,
-      ref: "AddLiability",
+      ref: "AssetLiability",
       default: null,
     },
     totalDepreciatedAmount: {
