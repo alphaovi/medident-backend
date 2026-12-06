@@ -7,6 +7,11 @@ import { IJwtPayload } from "../user/user.interface.js";
 const round4 = (num: number): number => Number(Number(num).toFixed(4));
 const round2 = (num: number): number => Number(Number(num).toFixed(2));
 
+const isAdminUser = (requester?: IJwtPayload) => {
+  const role = requester?.role?.toLowerCase();
+  return role === "admin" || role === "superadmin" || role === "super_admin";
+};
+
 const generateTransferVoucherNo = async (): Promise<string> => {
   const year = new Date().getFullYear();
   const count = await ShareTransfer.countDocuments();
@@ -39,7 +44,6 @@ const recalculateAllSharePercentages = async () => {
   for (let i = 0; i < allShareholders.length; i++) {
     const s = allShareholders[i];
     if (i === allShareholders.length - 1 && Number(s.equityAmount || 0) > 0) {
-      // রাউন্ডিং গ্যাপ এড়াতে শেষের জনের ক্ষেত্রে বাকি % দিয়ে ঠিক ১০০% মিলানো
       s.sharePercentage = round4(Math.max(0, 100 - accumulatedPct));
     } else {
       const pct = round4((Number(s.equityAmount || 0) / totalEquity) * 100);
@@ -58,7 +62,7 @@ const recalculateAllSharePercentages = async () => {
 };
 
 /**
- * ১. নতুন ইক্যুইটি যোগ করা (নতুন শেয়ারহোল্ডার বা বিদ্যমান শেয়ারহোল্ডারের মূলধন বৃদ্ধি)
+ * ১. নতুন ইক্যুইটি যোগ করা (User & Role-based Bank Deposit Validation সহ)
  */
 const addShareholderEquityIntoDB = async (
   payload: {
@@ -69,6 +73,7 @@ const addShareholderEquityIntoDB = async (
     address?: string;
     nidOrRegNo?: string;
     equityAmount: number;
+    depositToUser?: string | null;
     depositToBank?: string | null;
     joinDate?: string;
     notes?: string;
@@ -88,9 +93,37 @@ const addShareholderEquityIntoDB = async (
     if (!bankDoc) {
       throw new Error("Selected bank account does not exist");
     }
+
+    const bankOwnerId =
+      typeof bankDoc.user === "object" &&
+      bankDoc.user !== null &&
+      "_id" in bankDoc.user
+        ? String((bankDoc.user as any)._id)
+        : String(bankDoc.user);
+
+    const admin = isAdminUser(requester);
+
+    // Admin না হলে শুধুমাত্র লগইন ইউজারের নিজের ব্যাংক অ্যাকাউন্টেই ডিপোজিট করতে পারবেন
+    if (requester && !admin && bankOwnerId !== String(requester.userId)) {
+      throw new Error(
+        "Forbidden: You can only deposit equity into your own bank account"
+      );
+    }
+
+    // Admin যদি নির্দিষ্ট কোনো User সিলেক্ট করে থাকেন, তবে ব্যাংকটি ওই ইউজারের কি না চেক করা
+    if (
+      admin &&
+      payload.depositToUser &&
+      bankOwnerId !== String(payload.depositToUser)
+    ) {
+      throw new Error(
+        "Selected bank account does not belong to the selected user"
+      );
+    }
+
     bankId = bankDoc._id;
 
-    // ব্যাংক অ্যাকাউন্টে ইক্যুইটি ক্যাপিটাল জমা (+) করা
+    // সিলেক্ট করা ব্যাংক অ্যাকাউন্টে ইক্যুইটি ক্যাপিটাল জমা (+) করা
     if (
       typeof (BanksDetailServices as any).recordAssetSellDepositIntoBank ===
       "function"
@@ -109,7 +142,6 @@ const addShareholderEquityIntoDB = async (
   if (payload.shareholderId && mongoose.isValidObjectId(payload.shareholderId)) {
     shareholderDoc = await ShareholderEquity.findById(payload.shareholderId);
   } else {
-    // একই নাম ও ফোন নম্বরের শেয়ারহোল্ডার আগে থাকলে তার সাথে যোগ হবে
     shareholderDoc = await ShareholderEquity.findOne({
       shareholderName: {
         $regex: `^${payload.shareholderName.trim()}$`,
@@ -194,7 +226,7 @@ const getAllShareholdersFromDB = async () => {
 };
 
 /**
- * ৩. শেয়ারহোল্ডারের সাধারণ তথ্য (নাম, ফোন, ঠিকানা) আপডেট করা
+ * ৩. শেয়ারহোল্ডারের সাধারণ তথ্য আপডেট করা
  */
 const updateShareholderInfoIntoDB = async (
   id: string,
@@ -237,7 +269,6 @@ const sellShareBetweenShareholdersIntoDB = async (
   },
   requester?: IJwtPayload
 ) => {
-  // প্রথমে সবার লেটেস্ট % সিঙ্ক করে নেওয়া
   const { totalEquity } = await recalculateAllSharePercentages();
   if (totalEquity <= 0) {
     throw new Error("Total company equity is 0. Cannot sell shares.");
@@ -273,12 +304,10 @@ const sellShareBetweenShareholdersIntoDB = async (
       throw new Error("Selected buyer shareholder not found");
     }
   } else {
-    // নতুন ক্রেতা হলে নতুন শেয়ারহোল্ডার তৈরি করা
     if (!payload.buyerName?.trim() || !payload.buyerPhone?.trim()) {
       throw new Error("New buyer's name and phone number are required");
     }
 
-    // যদি একই নাম ও ফোনের ক্রেতা আগে থেকেই থাকেন, তবে তাকেই ব্যবহার করবে
     buyer = await ShareholderEquity.findOne({
       shareholderName: {
         $regex: `^${payload.buyerName.trim()}$`,
@@ -314,7 +343,6 @@ const sellShareBetweenShareholdersIntoDB = async (
   const transferDate = payload.date ? new Date(payload.date) : new Date();
   const buyerPrevPct = round4(Number(buyer.sharePercentage || 0));
 
-  // বিক্রিত % অনুযায়ী ইক্যুইটি ভ্যালু হিসাব (Seller থেকে মাইনাস, Buyer-এ প্লাস)
   const transferredEquityValue =
     sellPct >= sellerCurrentPct
       ? round4(Number(seller.equityAmount))
@@ -331,7 +359,6 @@ const sellShareBetweenShareholdersIntoDB = async (
   await seller.save();
   await buyer.save();
 
-  // সবার ১০০% মালিকানা পুনরায় ক্যালকুলেট করা
   await recalculateAllSharePercentages();
 
   const updatedSeller = await ShareholderEquity.findById(seller._id);
@@ -377,7 +404,7 @@ const getAllShareTransfersFromDB = async () => {
 };
 
 /**
- * ৬. শেয়ারহোল্ডার ডিলিট করা (যদি শেয়ার বিক্রি না হয়ে থাকে) এবং বাকিদের ১০০% রিক্যালকুলেট করা
+ * ৬. শেয়ারহোল্ডার ডিলিট করা
  */
 const deleteShareholderEquityFromDB = async (id: string) => {
   const doc = await ShareholderEquity.findById(id);
@@ -393,7 +420,6 @@ const deleteShareholderEquityFromDB = async (id: string) => {
     );
   }
 
-  // ব্যাংকে জমা থাকলে তা রিভার্স করা
   for (const inv of doc.investments || []) {
     if (inv.depositToBank && Number(inv.amount) > 0) {
       await BanksDetailServices.recordAssetPurchaseOutFromBank({
