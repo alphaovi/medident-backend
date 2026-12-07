@@ -31,6 +31,7 @@ import { CashLiabilityRoutes } from "./modules/cashLiability/cashLiability.route
 import { ExpenseLiabilityRoutes } from "./modules/expenseLiability/expenseLiability.route.js";
 import { AssetLiabilityRoutes } from "./modules/assetLiability/assetLiability.route.js";
 import { EquityRoutes } from "./modules/equity/equity.route.js";
+import { FinancialReportRoutes } from "./modules/financialReport/financialReport.route.js";
 
 const app: Application = express();
 
@@ -76,6 +77,7 @@ app.use("/api/v1/cash-liability", CashLiabilityRoutes);
 app.use("/api/v1/expense-liability", ExpenseLiabilityRoutes);
 app.use("/api/v1/asset-liability", AssetLiabilityRoutes);
 app.use("/api/v1/equity", EquityRoutes);
+app.use("/api/v1/financial-reports", FinancialReportRoutes);
 
 
 app.get("/", (req: Request, res: Response) => {
