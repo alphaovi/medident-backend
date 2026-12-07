@@ -270,7 +270,11 @@ const createAssetsIntoDB = async (
         "_id" in bankDoc.user
           ? String((bankDoc.user as any)._id)
           : String(bankDoc.user);
-      if (requester && !isAdminUser(requester) && bankOwnerId !== String(requester.userId)) {
+      if (
+        requester &&
+        !isAdminUser(requester) &&
+        bankOwnerId !== String(requester.userId)
+      ) {
         throw new Error("Forbidden: You can only pay from your own bank account");
       }
       effectivePaidBy = new Types.ObjectId(bankOwnerId);
@@ -392,8 +396,7 @@ const getAllAssetsFromDB = async (query: Record<string, unknown> = {}) => {
 
   if (typeof query.searchTerm === "string" && query.searchTerm.trim()) {
     filter["assets.assetName"] = {
-      $regex: query.searchTerm.trim(),
-      $options: "i",
+      $regex: query.searchTerm.trim(),$options: "i",
     };
   }
 
@@ -669,6 +672,11 @@ const updateAssetsIntoDB = async (id: string, payload: Partial<IAssets>) => {
   const newPaymentStatus: TAssetPaymentStatus =
     newDue <= 0 ? "paid" : newPaid > 0 ? "partial" : "due";
 
+  const updatedItemNames = calculated.assets
+    .map((a) => a.assetName)
+    .filter(Boolean)
+    .join(", ");
+
   if (oldBankId && newBankId) {
     if (oldBankId === newBankId) {
       const diff = round2(newPaid - oldPaid);
@@ -678,7 +686,7 @@ const updateAssetsIntoDB = async (id: string, payload: Partial<IAssets>) => {
           amount: diff,
           date: new Date(),
           referenceId: existingDoc._id,
-          note: `Asset purchase updated (increased) (Ref: ${existingDoc._id})`,
+          note: `Asset Purchase Increased: ${updatedItemNames || "Asset"}`,
         });
       } else if (diff < 0) {
         await BanksDetailServices.recordAssetSellDepositIntoBank({
@@ -686,7 +694,7 @@ const updateAssetsIntoDB = async (id: string, payload: Partial<IAssets>) => {
           amount: Math.abs(diff),
           date: new Date(),
           referenceId: existingDoc._id,
-          note: `Asset purchase updated (decreased) (Ref: ${existingDoc._id})`,
+          note: `Asset Purchase Adjustment Refund: ${updatedItemNames || "Asset"}`,
         });
       }
     } else {
@@ -696,7 +704,7 @@ const updateAssetsIntoDB = async (id: string, payload: Partial<IAssets>) => {
           amount: newPaid,
           date: new Date(),
           referenceId: existingDoc._id,
-          note: `Asset purchase moved to account (Ref: ${existingDoc._id})`,
+          note: `Asset Purchase: ${updatedItemNames || "Asset"}`,
         });
       }
       if (oldPaid > 0) {
@@ -705,7 +713,9 @@ const updateAssetsIntoDB = async (id: string, payload: Partial<IAssets>) => {
           amount: oldPaid,
           date: new Date(),
           referenceId: existingDoc._id,
-          note: `Asset purchase refunded to old account (Ref: ${existingDoc._id})`,
+          note: `Asset Purchase Refund (Account Changed): ${
+            updatedItemNames || "Asset"
+          }`,
         });
       }
     }
@@ -715,7 +725,7 @@ const updateAssetsIntoDB = async (id: string, payload: Partial<IAssets>) => {
       amount: newPaid,
       date: new Date(),
       referenceId: existingDoc._id,
-      note: `Asset purchase payment (Ref: ${existingDoc._id})`,
+      note: `Asset Purchase: ${updatedItemNames || "Asset"}`,
     });
   }
 
@@ -814,6 +824,10 @@ const removeAssetItemFromDB = async (docId: string, itemId: string) => {
     return null;
   }
 
+  const removedItem = existingDoc.assets.find(
+    (item: any) => String(item._id) === String(itemId)
+  );
+
   const remainingItems = existingDoc.assets.filter(
     (item: any) => String(item._id) !== String(itemId)
   );
@@ -836,7 +850,7 @@ const removeAssetItemFromDB = async (docId: string, itemId: string) => {
       amount: diff,
       date: new Date(),
       referenceId: existingDoc._id,
-      note: `Asset item removed refund (Ref: ${existingDoc._id})`,
+      note: `Asset Item Removed Refund: ${removedItem?.assetName || "Asset"}`,
     });
   }
 
@@ -886,6 +900,11 @@ const deleteAssetsFromDB = async (id: string) => {
     }
   }
 
+  const deletedItemNames = (existingDoc.assets || [])
+    .map((a: any) => a.assetName)
+    .filter(Boolean)
+    .join(", ");
+
   const refundAmount = Number(
     existingDoc.paidAmount ?? existingDoc.grandTotalCost ?? 0
   );
@@ -895,7 +914,7 @@ const deleteAssetsFromDB = async (id: string) => {
       amount: refundAmount,
       date: new Date(),
       referenceId: existingDoc._id,
-      note: `Deleted asset record refund (Ref: ${existingDoc._id})`,
+      note: `Deleted Asset Refund: ${deletedItemNames || "Asset"}`,
     });
   }
 

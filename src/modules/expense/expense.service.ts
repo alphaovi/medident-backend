@@ -20,6 +20,52 @@ const isAdminUser = (requester: IJwtPayload) => {
   return role === "admin" || role === "superadmin" || role === "super_admin";
 };
 
+// Expense-এর আসল নাম (ExpenseType / ExpenseGroup / Notes) দিয়ে পরিষ্কার লেবেল তৈরি
+const buildExpenseTransactionLabel = async (
+  expenseDoc: {
+    expenseGroup?: any;
+    expenseType?: any;
+    notes?: string;
+  },
+  prefix = "Expense"
+): Promise<string> => {
+  let typeName =
+    typeof expenseDoc.expenseType === "object" &&
+    expenseDoc.expenseType !== null
+      ? expenseDoc.expenseType.expenseTypeName
+      : "";
+
+  let groupName =
+    typeof expenseDoc.expenseGroup === "object" &&
+    expenseDoc.expenseGroup !== null
+      ? expenseDoc.expenseGroup.expenseGroupName
+      : "";
+
+  if (!typeName && expenseDoc.expenseType) {
+    const tDoc = await ExpenseTypeModel.findById(expenseDoc.expenseType).select(
+      "expenseTypeName"
+    );
+    typeName = tDoc?.expenseTypeName || "";
+  }
+
+  if (!groupName && expenseDoc.expenseGroup) {
+    const gDoc = await ExpenseGroupModel.findById(
+      expenseDoc.expenseGroup
+    ).select("expenseGroupName");
+    groupName = gDoc?.expenseGroupName || "";
+  }
+
+  const title = typeName || groupName || "General";
+  const cleanUserNote = (expenseDoc.notes || "")
+    .replace(/\(?\s*Ref\s*:\s*[a-fA-F0-9]{24}\s*\)?/gi, "")
+    .trim();
+
+  if (cleanUserNote && cleanUserNote.toLowerCase() !== title.toLowerCase()) {
+    return `${prefix}: ${title} (${cleanUserNote})`;
+  }
+  return `${prefix}: ${title}`;
+};
+
 const populateExpenseQuery = (query: any) =>
   query
     .populate("expenseGroup", "expenseGroupName isActive")
@@ -27,28 +73,40 @@ const populateExpenseQuery = (query: any) =>
     .populate("paidBy", "name email role phone")
     .populate("paidFrom", "bankName accountNo accountName currentBalance user")
     .populate("approvedBy", "name email role")
-    .populate("linkedExpenseLiabilityId", "voucherNo approvalStatus status paidAmount dueAmount");
+    .populate(
+      "linkedExpenseLiabilityId",
+      "voucherNo approvalStatus status paidAmount dueAmount"
+    );
 
 const createExpenseIntoDB = async (payload: any, requester: IJwtPayload) => {
   const admin = isAdminUser(requester);
 
-  const payerDoc = await UserModel.findById(payload.paidBy).select("_id name email role");
+  const payerDoc = await UserModel.findById(payload.paidBy).select(
+    "_id name email role"
+  );
   if (!payerDoc) {
     throw createError("Selected paidBy user not found", 404);
   }
 
   if (!admin && String(payerDoc._id) !== String(requester.userId)) {
-    throw createError("Forbidden: You can only record expense for your own account", 403);
+    throw createError(
+      "Forbidden: You can only record expense for your own account",
+      403
+    );
   }
 
-  const bankDoc = payload.paidFrom ? await BanksDetailModel.findById(payload.paidFrom) : null;
+  const bankDoc = payload.paidFrom
+    ? await BanksDetailModel.findById(payload.paidFrom)
+    : null;
   if (payload.paidFrom && !bankDoc) {
     throw createError("Selected paidFrom bank account not found", 404);
   }
 
   if (bankDoc) {
     const bankOwnerId =
-      typeof bankDoc.user === "object" && bankDoc.user !== null && "_id" in bankDoc.user
+      typeof bankDoc.user === "object" &&
+      bankDoc.user !== null &&
+      "_id" in bankDoc.user
         ? String((bankDoc.user as any)._id)
         : String(bankDoc.user);
 
@@ -73,12 +131,21 @@ const createExpenseIntoDB = async (payload: any, requester: IJwtPayload) => {
   const initialStatus: TExpenseStatus =
     admin && payload.status ? payload.status : "pending";
 
+  const txNote = await buildExpenseTransactionLabel(
+    {
+      expenseGroup: groupDoc,
+      expenseType: typeDoc,
+      notes: payload.notes,
+    },
+    "Expense"
+  );
+
   if (initialStatus === "approve" && bankDoc) {
     await BanksDetailServices.recordExpenseOutFromBank({
       bankId: bankDoc._id,
       amount,
       date: expenseDate,
-      note: payload.notes || `Expense Approved: ${typeDoc.expenseTypeName}`,
+      note: txNote,
     });
   }
 
@@ -106,7 +173,7 @@ const createExpenseIntoDB = async (payload: any, requester: IJwtPayload) => {
         bankId: bankDoc._id,
         amount,
         date: expenseDate,
-        note: "Rollback failed expense creation",
+        note: `Rollback failed ${txNote}`,
       });
     }
     throw err;
@@ -154,11 +221,18 @@ const getApprovedExpenseReportsFromDB = async (
     }
   }
 
-  if (queryParams.expenseGroup && mongoose.isValidObjectId(queryParams.expenseGroup)) {
+  if (
+    queryParams.expenseGroup &&
+    mongoose.isValidObjectId(queryParams.expenseGroup)
+  ) {
     filter.expenseGroup = queryParams.expenseGroup;
   }
 
-  if (queryParams.paidBy && admin && mongoose.isValidObjectId(queryParams.paidBy)) {
+  if (
+    queryParams.paidBy &&
+    admin &&
+    mongoose.isValidObjectId(queryParams.paidBy)
+  ) {
     filter.paidBy = queryParams.paidBy;
   }
 
@@ -186,7 +260,10 @@ const getSingleExpenseFromDB = async (id: string, requester: IJwtPayload) => {
       : String(expenseDoc.paidBy);
 
   if (!admin && payerId !== String(requester.userId)) {
-    throw createError("Forbidden: You do not have permission to view this expense", 403);
+    throw createError(
+      "Forbidden: You do not have permission to view this expense",
+      403
+    );
   }
 
   return expenseDoc;
@@ -216,9 +293,10 @@ const updateExpenseStatusIntoDB = async (
     return await populateExpenseQuery(ExpenseModel.findById(id));
   }
 
-  // যদি এটি ExpenseLiability থেকে তৈরি হয়ে থাকে এবং ইতিমধ্যে কিস্তি পেমেন্ট হয়ে থাকে, তবে আবার pending/hold করা যাবে না
   if (existing.linkedExpenseLiabilityId && newStatus !== "approve") {
-    const linkedLiability = await ExpenseLiability.findById(existing.linkedExpenseLiabilityId);
+    const linkedLiability = await ExpenseLiability.findById(
+      existing.linkedExpenseLiabilityId
+    );
     if (linkedLiability && linkedLiability.paidAmount > 0) {
       throw createError(
         "Cannot revert status to pending/hold because installment payments already exist in Liability List.",
@@ -229,25 +307,32 @@ const updateExpenseStatusIntoDB = async (
 
   const amount = Number(existing.amount);
 
-  // নগদ খরচের ক্ষেত্রে (যেখানে paidFrom ব্যাংক দেওয়া আছে) ব্যাংক ব্যালেন্স আপডেট হবে; বকেয়া খরচের বেলায় paidFrom null থাকে তাই ব্যাংক থেকে কাটবে না
   if (existing.paidFrom) {
     if (oldStatus !== "approve" && newStatus === "approve") {
+      const approveNote = await buildExpenseTransactionLabel(
+        existing,
+        "Expense"
+      );
       await BanksDetailServices.recordExpenseOutFromBank({
         bankId: existing.paidFrom,
         amount,
         date: existing.date,
         referenceId: existing._id,
-        note: `Expense approved (Ref: ${existing._id})`,
+        note: approveNote,
       });
     }
 
     if (oldStatus === "approve" && newStatus !== "approve") {
+      const revertNote = await buildExpenseTransactionLabel(
+        existing,
+        `Expense Refund (${newStatus})`
+      );
       await BanksDetailServices.refundExpenseIntoBank({
         bankId: existing.paidFrom,
         amount,
         date: new Date(),
         referenceId: existing._id,
-        note: `Expense status changed to ${newStatus} (Ref: ${existing._id})`,
+        note: revertNote,
       });
     }
   }
@@ -266,11 +351,13 @@ const updateExpenseStatusIntoDB = async (
     runValidators: true,
   });
 
-  // লিংকড ExpenseLiability-এর approvalStatus সিঙ্ক করা
   if (existing.linkedExpenseLiabilityId) {
-    await ExpenseLiability.findByIdAndUpdate(existing.linkedExpenseLiabilityId, {
-      approvalStatus: newStatus,
-    });
+    await ExpenseLiability.findByIdAndUpdate(
+      existing.linkedExpenseLiabilityId,
+      {
+        approvalStatus: newStatus,
+      }
+    );
   }
 
   return await populateExpenseQuery(ExpenseModel.findById(id));
@@ -298,7 +385,10 @@ const updateExpenseIntoDB = async (
   const oldStatus: TExpenseStatus = existing.status || "pending";
 
   if (!admin && oldStatus === "approve") {
-    throw createError("Approved expense cannot be edited by non-admin user", 403);
+    throw createError(
+      "Approved expense cannot be edited by non-admin user",
+      403
+    );
   }
 
   if (!admin && payload.status && payload.status !== oldStatus) {
@@ -310,7 +400,10 @@ const updateExpenseIntoDB = async (
 
   const nextPaidBy = payload.paidBy ?? String(existing.paidBy);
   if (!admin && String(nextPaidBy) !== String(requester.userId)) {
-    throw createError("Forbidden: You cannot assign expense to another user", 403);
+    throw createError(
+      "Forbidden: You cannot assign expense to another user",
+      403
+    );
   }
 
   const nextPaidFrom =
@@ -321,63 +414,102 @@ const updateExpenseIntoDB = async (
       : null;
 
   const nextAmount =
-    payload.amount !== undefined ? Number(payload.amount) : Number(existing.amount);
+    payload.amount !== undefined
+      ? Number(payload.amount)
+      : Number(existing.amount);
   const nextDate = payload.date ? new Date(payload.date) : existing.date;
 
   const oldBankId = existing.paidFrom ? String(existing.paidFrom) : null;
   const newBankId = nextPaidFrom ? String(nextPaidFrom) : null;
   const oldAmount = Number(existing.amount);
 
+  const nextGroupId = payload.expenseGroup ?? existing.expenseGroup;
+  const nextTypeId = payload.expenseType ?? existing.expenseType;
+  const nextNotes =
+    payload.notes !== undefined ? payload.notes.trim() : existing.notes;
+
+  const nextExpenseData = {
+    expenseGroup: nextGroupId,
+    expenseType: nextTypeId,
+    notes: nextNotes,
+  };
+
   if (oldStatus !== "approve" && nextStatus === "approve" && newBankId) {
+    const label = await buildExpenseTransactionLabel(nextExpenseData, "Expense");
     await BanksDetailServices.recordExpenseOutFromBank({
       bankId: newBankId,
       amount: nextAmount,
       date: nextDate,
       referenceId: existing._id,
-      note: `Expense approved on edit (Ref: ${existing._id})`,
+      note: label,
     });
   } else if (oldStatus === "approve" && nextStatus !== "approve" && oldBankId) {
+    const label = await buildExpenseTransactionLabel(
+      existing,
+      `Expense Refund (${nextStatus})`
+    );
     await BanksDetailServices.refundExpenseIntoBank({
       bankId: oldBankId,
       amount: oldAmount,
       date: nextDate,
       referenceId: existing._id,
-      note: `Expense reverted to ${nextStatus} on edit (Ref: ${existing._id})`,
+      note: label,
     });
-  } else if (oldStatus === "approve" && nextStatus === "approve" && oldBankId && newBankId) {
+  } else if (
+    oldStatus === "approve" &&
+    nextStatus === "approve" &&
+    oldBankId &&
+    newBankId
+  ) {
     if (oldBankId === newBankId) {
       const diff = nextAmount - oldAmount;
       if (diff > 0) {
+        const label = await buildExpenseTransactionLabel(
+          nextExpenseData,
+          "Expense Adjustment (+)"
+        );
         await BanksDetailServices.recordExpenseOutFromBank({
           bankId: newBankId,
           amount: diff,
           date: nextDate,
           referenceId: existing._id,
-          note: `Expense increased (Ref: ${existing._id})`,
+          note: label,
         });
       } else if (diff < 0) {
+        const label = await buildExpenseTransactionLabel(
+          nextExpenseData,
+          "Expense Adjustment (-)"
+        );
         await BanksDetailServices.refundExpenseIntoBank({
           bankId: newBankId,
           amount: Math.abs(diff),
           date: nextDate,
           referenceId: existing._id,
-          note: `Expense decreased (Ref: ${existing._id})`,
+          note: label,
         });
       }
     } else {
+      const movedInLabel = await buildExpenseTransactionLabel(
+        nextExpenseData,
+        "Expense"
+      );
+      const movedOutLabel = await buildExpenseTransactionLabel(
+        existing,
+        "Expense Refund (Moved Account)"
+      );
       await BanksDetailServices.recordExpenseOutFromBank({
         bankId: newBankId,
         amount: nextAmount,
         date: nextDate,
         referenceId: existing._id,
-        note: `Expense moved to account (Ref: ${existing._id})`,
+        note: movedInLabel,
       });
       await BanksDetailServices.refundExpenseIntoBank({
         bankId: oldBankId,
         amount: oldAmount,
         date: nextDate,
         referenceId: existing._id,
-        note: `Expense moved out from account (Ref: ${existing._id})`,
+        note: movedOutLabel,
       });
     }
   }
@@ -393,7 +525,7 @@ const updateExpenseIntoDB = async (
     paidBy: new mongoose.Types.ObjectId(nextPaidBy),
     paidFrom: newBankId ? new mongoose.Types.ObjectId(newBankId) : null,
     amount: nextAmount,
-    notes: payload.notes !== undefined ? payload.notes.trim() : existing.notes,
+    notes: nextNotes,
     status: nextStatus,
   };
 
@@ -411,9 +543,12 @@ const updateExpenseIntoDB = async (
   });
 
   if (existing.linkedExpenseLiabilityId) {
-    await ExpenseLiability.findByIdAndUpdate(existing.linkedExpenseLiabilityId, {
-      approvalStatus: nextStatus,
-    });
+    await ExpenseLiability.findByIdAndUpdate(
+      existing.linkedExpenseLiabilityId,
+      {
+        approvalStatus: nextStatus,
+      }
+    );
   }
 
   return await populateExpenseQuery(ExpenseModel.findById(id));
@@ -435,11 +570,16 @@ const deleteExpenseFromDB = async (id: string, requester: IJwtPayload) => {
   }
 
   if (!admin && existing.status === "approve") {
-    throw createError("Approved expense cannot be deleted by non-admin user", 403);
+    throw createError(
+      "Approved expense cannot be deleted by non-admin user",
+      403
+    );
   }
 
   if (existing.linkedExpenseLiabilityId) {
-    const linkedLiability = await ExpenseLiability.findById(existing.linkedExpenseLiabilityId);
+    const linkedLiability = await ExpenseLiability.findById(
+      existing.linkedExpenseLiabilityId
+    );
     if (linkedLiability) {
       if (linkedLiability.paidAmount > 0) {
         throw createError(
@@ -452,11 +592,15 @@ const deleteExpenseFromDB = async (id: string, requester: IJwtPayload) => {
   }
 
   if (existing.status === "approve" && existing.paidFrom) {
+    const deleteRefundLabel = await buildExpenseTransactionLabel(
+      existing,
+      "Expense Refund (Deleted)"
+    );
     await BanksDetailServices.refundExpenseIntoBank({
       bankId: existing.paidFrom,
       amount: Number(existing.amount),
       referenceId: existing._id,
-      note: `Approved expense deleted (Ref: ${existing._id})`,
+      note: deleteRefundLabel,
     });
   }
 

@@ -14,7 +14,10 @@ const populateSellQuery = (query: any) =>
     { path: "assetsGroup", select: "groupName" },
     { path: "assetsSubGroup", select: "subGroupName groupId" },
     { path: "receivedBy", select: "name email role phone" },
-    { path: "depositToBank", select: "bankName accountNo accountName currentBalance user" },
+    {
+      path: "depositToBank",
+      select: "bankName accountNo accountName currentBalance user",
+    },
   ]);
 
 const generateInvoiceNo = async (): Promise<string> => {
@@ -39,7 +42,9 @@ const createAssetSellIntoDB = async (payload: IAssetsSell) => {
     if (!bankDoc) throw new Error("Selected bank/cash account does not exist");
 
     const bankOwnerId =
-      typeof bankDoc.user === "object" && bankDoc.user !== null && "_id" in bankDoc.user
+      typeof bankDoc.user === "object" &&
+      bankDoc.user !== null &&
+      "_id" in bankDoc.user
         ? String((bankDoc.user as any)._id)
         : String(bankDoc.user);
 
@@ -58,7 +63,11 @@ const createAssetSellIntoDB = async (payload: IAssetsSell) => {
   let grandProfitOrLoss = 0;
 
   const processedSoldItems: IAssetSellItem[] = [];
-  const stockUpdates: Array<{ recordId: string; itemId: string; sellQuantity: number }> = [];
+  const stockUpdates: Array<{
+    recordId: string;
+    itemId: string;
+    sellQuantity: number;
+  }> = [];
 
   for (const rawItem of payload.soldItems || []) {
     const assetRecord = await AssetsService.getSingleAssetByIdFromDB(
@@ -86,8 +95,9 @@ const createAssetSellIntoDB = async (payload: IAssetsSell) => {
     const purchaseUnitPrice = round2(Number(targetItem.unitPrice || 0));
     const currentBookValuePerUnit = round2(
       Number(targetItem.quantity) > 0
-        ? Number(targetItem.remainingDepreciableAmount ?? targetItem.totalCost ?? 0) /
-            Number(targetItem.quantity)
+        ? Number(
+            targetItem.remainingDepreciableAmount ?? targetItem.totalCost ?? 0
+          ) / Number(targetItem.quantity)
         : 0
     );
 
@@ -216,7 +226,9 @@ const deleteAssetSellFromDB = async (id: string) => {
       amount: Number(existing.grandTotalSellAmount),
       date: new Date(),
       referenceId: existing._id,
-      note: `Deleted asset sell reversal (${existing.invoiceNo || existing._id})`,
+      note: `Deleted Asset Sell Reversal${
+        existing.invoiceNo ? ` (${existing.invoiceNo})` : ""
+      }`,
     });
   }
 

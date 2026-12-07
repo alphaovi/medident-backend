@@ -124,17 +124,12 @@ const addShareholderEquityIntoDB = async (
     bankId = bankDoc._id;
 
     // সিলেক্ট করা ব্যাংক অ্যাকাউন্টে ইক্যুইটি ক্যাপিটাল জমা (+) করা
-    if (
-      typeof (BanksDetailServices as any).recordAssetSellDepositIntoBank ===
-      "function"
-    ) {
-      await BanksDetailServices.recordAssetSellDepositIntoBank({
-        bankId: bankDoc._id,
-        amount,
-        date: entryDate,
-        note: `Owner Equity Capital Deposit: ${payload.shareholderName.trim()}`,
-      });
-    }
+    await BanksDetailServices.recordEquityDepositIntoBank({
+      bankId: bankDoc._id,
+      amount,
+      date: entryDate,
+      note: `Owner Equity Capital Deposit: ${payload.shareholderName.trim()}`,
+    });
   }
 
   let shareholderDoc = null;
@@ -422,7 +417,7 @@ const deleteShareholderEquityFromDB = async (id: string) => {
 
   for (const inv of doc.investments || []) {
     if (inv.depositToBank && Number(inv.amount) > 0) {
-      await BanksDetailServices.recordAssetPurchaseOutFromBank({
+      await BanksDetailServices.recordEquityOutFromBank({
         bankId: inv.depositToBank,
         amount: inv.amount,
         date: new Date(),

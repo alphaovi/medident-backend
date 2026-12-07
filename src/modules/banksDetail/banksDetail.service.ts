@@ -275,7 +275,7 @@ const refundExpenseIntoBank = async (params: {
   bank.currentBalance = round2(Number(bank.currentBalance || 0) + amount);
   bank.transactions.push({
     bankAccount: bank._id,
-    type: "deposit",
+    type: "expense_refund",
     direction: "in",
     amount,
     date: params.date ? new Date(params.date) : new Date(),
@@ -349,7 +349,74 @@ const recordAssetSellDepositIntoBank = async (params: {
     referenceId: params.referenceId
       ? new mongoose.Types.ObjectId(String(params.referenceId))
       : null,
-    note: params.note || "Asset Sell / Refund",
+    note: params.note || "Asset Sell",
+  } as any);
+
+  await bank.save();
+  return bank;
+};
+
+const recordAssetLiabilityPaymentOutFromBank = async (params: {
+  bankId: Types.ObjectId | string;
+  amount: number;
+  date?: Date | string;
+  referenceId?: Types.ObjectId | string | null;
+  note?: string;
+}) => {
+  const bank = await BanksDetailModel.findById(params.bankId);
+  if (!bank) throw new Error("Selected bank/cash account not found");
+
+  const amount = round2(Number(params.amount || 0));
+  if (amount <= 0) return bank;
+
+  const currentBalance = round2(Number(bank.currentBalance || 0));
+  if (currentBalance < amount) {
+    throw new Error(
+      `Insufficient balance in ${bank.bankName} (${bank.accountName}). Available: ৳${currentBalance}, Required: ৳${amount}`
+    );
+  }
+
+  bank.currentBalance = round2(currentBalance - amount);
+  bank.transactions.push({
+    bankAccount: bank._id,
+    type: "asset_liability_paid",
+    direction: "out",
+    amount,
+    date: params.date ? new Date(params.date) : new Date(),
+    referenceId: params.referenceId
+      ? new mongoose.Types.ObjectId(String(params.referenceId))
+      : null,
+    note: params.note || "Asset Liability Installment Payment",
+  } as any);
+
+  await bank.save();
+  return bank;
+};
+
+const recordAssetLiabilityRefundIntoBank = async (params: {
+  bankId: Types.ObjectId | string;
+  amount: number;
+  date?: Date | string;
+  referenceId?: Types.ObjectId | string | null;
+  note?: string;
+}) => {
+  const bank = await BanksDetailModel.findById(params.bankId);
+  if (!bank) throw new Error("Selected bank/cash account not found");
+
+  const amount = round2(Number(params.amount || 0));
+  if (amount <= 0) return bank;
+
+  bank.currentBalance = round2(Number(bank.currentBalance || 0) + amount);
+  bank.transactions.push({
+    bankAccount: bank._id,
+    type: "asset_liability_refund",
+    direction: "in",
+    amount,
+    date: params.date ? new Date(params.date) : new Date(),
+    referenceId: params.referenceId
+      ? new mongoose.Types.ObjectId(String(params.referenceId))
+      : null,
+    note: params.note || "Reversed Asset Liability Payment",
   } as any);
 
   await bank.save();
@@ -428,6 +495,73 @@ const recordLiabilityPaymentOutFromBank = async (params: {
   return bank;
 };
 
+const recordEquityDepositIntoBank = async (params: {
+  bankId: Types.ObjectId | string;
+  amount: number;
+  date?: Date | string;
+  referenceId?: Types.ObjectId | string | null;
+  note?: string;
+}) => {
+  const bank = await BanksDetailModel.findById(params.bankId);
+  if (!bank) throw new Error("Selected bank/cash account not found");
+
+  const amount = round2(Number(params.amount || 0));
+  if (amount <= 0) return bank;
+
+  bank.currentBalance = round2(Number(bank.currentBalance || 0) + amount);
+  bank.transactions.push({
+    bankAccount: bank._id,
+    type: "equity_in",
+    direction: "in",
+    amount,
+    date: params.date ? new Date(params.date) : new Date(),
+    referenceId: params.referenceId
+      ? new mongoose.Types.ObjectId(String(params.referenceId))
+      : null,
+    note: params.note || "Owner Equity Capital Deposit",
+  } as any);
+
+  await bank.save();
+  return bank;
+};
+
+const recordEquityOutFromBank = async (params: {
+  bankId: Types.ObjectId | string;
+  amount: number;
+  date?: Date | string;
+  referenceId?: Types.ObjectId | string | null;
+  note?: string;
+}) => {
+  const bank = await BanksDetailModel.findById(params.bankId);
+  if (!bank) throw new Error("Selected bank/cash account not found");
+
+  const amount = round2(Number(params.amount || 0));
+  if (amount <= 0) return bank;
+
+  const currentBalance = round2(Number(bank.currentBalance || 0));
+  if (currentBalance < amount) {
+    throw new Error(
+      `Insufficient balance in ${bank.bankName} (${bank.accountName}). Available: ৳${currentBalance}, Required: ৳${amount}`
+    );
+  }
+
+  bank.currentBalance = round2(currentBalance - amount);
+  bank.transactions.push({
+    bankAccount: bank._id,
+    type: "equity_out",
+    direction: "out",
+    amount,
+    date: params.date ? new Date(params.date) : new Date(),
+    referenceId: params.referenceId
+      ? new mongoose.Types.ObjectId(String(params.referenceId))
+      : null,
+    note: params.note || "Shareholder Equity Refund",
+  } as any);
+
+  await bank.save();
+  return bank;
+};
+
 export const BanksDetailServices = {
   createBankDetailIntoDB,
   getAllBankDetailsFromDB,
@@ -441,6 +575,10 @@ export const BanksDetailServices = {
   refundExpenseIntoBank,
   recordAssetPurchaseOutFromBank,
   recordAssetSellDepositIntoBank,
+  recordAssetLiabilityPaymentOutFromBank,
+  recordAssetLiabilityRefundIntoBank,
   recordLiabilityDepositIntoBank,
   recordLiabilityPaymentOutFromBank,
+  recordEquityDepositIntoBank,
+  recordEquityOutFromBank,
 };

@@ -5,10 +5,15 @@ export type IBankTransactionType =
   | "transfer_in"
   | "transfer_out"
   | "expense"
+  | "expense_refund"
   | "asset_purchase"
   | "asset_sell"
+  | "asset_liability_paid"
+  | "asset_liability_refund"
   | "liability_in"
-  | "liability_paid";
+  | "liability_paid"
+  | "equity_in"
+  | "equity_out";
 
 export type IBankTransactionDirection = "in" | "out";
 
@@ -37,5 +42,4 @@ export type IBanksDetail = Document & {
   transactions: IBankTransaction[];
 };
 
-// আপনার অন্য ফাইলে IBankDetail টাইপ নাম ব্যবহার হয়ে থাকলে সেটির জন্য অ্যালিয়াস
 export type IBankDetail = IBanksDetail;
