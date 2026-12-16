@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { SalesOrderServices } from "./salesOrder.service.js";
+import { AuthRequest } from "../../middlewares/auth.middleware.js";
 
 const createSalesOrder = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -71,6 +72,37 @@ const addPaymentToSalesOrder = async (req: Request, res: Response, next: NextFun
   }
 };
 
+const addCustomerRequestedDiscount = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    if (!req.user?.userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const id = String(req.params.id);
+    const amount = Number(req.body.amount);
+    const result = await SalesOrderServices.addCustomerRequestedDiscountToSalesOrderInDB(
+      id,
+      amount,
+      req.user.userId
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Discount added and due amount updated successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const updateOrderStatus = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = String(req.params.id);
@@ -135,6 +167,7 @@ export const SalesOrderControllers = {
   getSingleSalesOrder,
   updateSalesOrder,
   addPaymentToSalesOrder,
+  addCustomerRequestedDiscount,
   updateOrderStatus,
   deleteSalesOrder,
   getCustomerStatement,

@@ -77,3 +77,9 @@ export const addOrderPaymentValidationSchema = z.object({
     date: z.string().optional(),
   }),
 });
+
+export const addCustomerRequestedDiscountValidationSchema = z.object({
+  body: z.object({
+    amount: z.number().positive("Discount amount must be greater than 0"),
+  }),
+});

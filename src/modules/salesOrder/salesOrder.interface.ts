@@ -34,6 +34,12 @@ export type IPaymentHistory = {
   receipt?: string | null;
 };
 
+export type ICustomerRequestedDiscount = {
+  amount: number;
+  givenBy: Schema.Types.ObjectId;
+  date: Date;
+};
+
 export type ISaleOrder = Document & {
   stateOrRegion: string;
   customer: Schema.Types.ObjectId;
@@ -41,6 +47,8 @@ export type ISaleOrder = Document & {
   products: ISaleOrderItem[];
   generalDiscountType: "percentage" | "fixed";
   generalDiscountValue: number;
+  customerRequestedDiscount: ICustomerRequestedDiscount[];
+  customerRequestedDiscountTotal: number;
   subtotal: number;
   grandTotal: number;
   paidAmount: number;

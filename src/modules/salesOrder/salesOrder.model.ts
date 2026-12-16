@@ -44,6 +44,15 @@ const paymentSchema = new Schema(
   { _id: false }
 );
 
+const customerRequestedDiscountSchema = new Schema(
+  {
+    amount: { type: Number, required: true },
+    givenBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    date: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const salesOrderSchema = new Schema<ISaleOrder>(
   {
     id: { type: String },
@@ -53,6 +62,8 @@ const salesOrderSchema = new Schema<ISaleOrder>(
     products: [productItemSchema],
     generalDiscountType: { type: String, enum: ["percentage", "fixed"], default: "percentage" },
     generalDiscountValue: { type: Number, default: 0 },
+    customerRequestedDiscount: { type: [customerRequestedDiscountSchema], default: [] },
+    customerRequestedDiscountTotal: { type: Number, default: 0 },
     paidAmount: { type: Number, default: 0 },
     dueAmount: { type: Number, default: 0 },
     grandTotal: { type: Number, default: 0 },
@@ -101,7 +112,16 @@ salesOrderSchema.pre("save", async function () {
   }
 
   this.grandTotal = Math.max(0, subtotal - generalDiscountAmount);
-  this.dueAmount = Math.max(0, this.grandTotal - (Number(this.paidAmount) || 0));
+
+  const requestedDiscountTotal = Array.isArray(this.customerRequestedDiscount)
+    ? this.customerRequestedDiscount.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+    : Number(this.customerRequestedDiscountTotal) || 0;
+
+  this.customerRequestedDiscountTotal = requestedDiscountTotal;
+  this.dueAmount = Math.max(
+    0,
+    this.grandTotal - (Number(this.paidAmount) || 0) - requestedDiscountTotal
+  );
 });
 
 export const SalesOrderModel = model<ISaleOrder>("SalesOrder", salesOrderSchema);
