@@ -242,6 +242,7 @@ const getAllSalesOrdersFromDB = async () => {
     .populate("products.group")
     .populate("products.subGroup")
     .populate("payments.bankId")
+    .populate("customerRequestedDiscount.givenBy", "name email role")
     .sort({ createdAt: -1 });
 };
 
@@ -251,7 +252,8 @@ const getSingleSalesOrderFromDB = async (id: string) => {
     .populate("products.product")
     .populate("products.group")
     .populate("products.subGroup")
-    .populate("payments.bankId");
+    .populate("payments.bankId")
+    .populate("customerRequestedDiscount.givenBy", "name email role");
 };
 
 const updateSalesOrderIntoDB = async (id: string, payload: any) => {
@@ -325,7 +327,49 @@ const addPaymentToSalesOrderInDB = async (id: string, paymentPayload: any) => {
     .populate("products.product")
     .populate("products.group")
     .populate("products.subGroup")
-    .populate("payments.bankId");
+    .populate("payments.bankId")
+    .populate("customerRequestedDiscount.givenBy", "name email role");
+};
+
+// 🟢 Add Customer Requested Discount & Update Due Amount Atomically
+const addCustomerRequestedDiscountToSalesOrderInDB = async (
+  id: string,
+  discountAmount: number,
+  givenByUserId: string
+) => {
+  const order = await SalesOrderModel.findById(id);
+  if (!order) {
+    throw new Error("Sales order not found");
+  }
+
+  const amount = Number(discountAmount) || 0;
+  if (amount <= 0) {
+    throw new Error("Discount amount must be greater than 0");
+  }
+
+  const currentDue = Number(order.dueAmount) || 0;
+  if (amount > currentDue) {
+    throw new Error(`Discount amount cannot exceed current due amount (৳${currentDue})`);
+  }
+
+  order.customerRequestedDiscount.push({
+    amount,
+    givenBy: new mongoose.Types.ObjectId(givenByUserId) as any,
+    date: new Date(),
+  });
+
+  order.customerRequestedDiscountTotal =
+    (Number(order.customerRequestedDiscountTotal) || 0) + amount;
+
+  await order.save(); // pre("save") atomically saves array, total, and updated dueAmount
+
+  return await SalesOrderModel.findById(id)
+    .populate("customer")
+    .populate("products.product")
+    .populate("products.group")
+    .populate("products.subGroup")
+    .populate("payments.bankId")
+    .populate("customerRequestedDiscount.givenBy", "name email role");
 };
 
 const updateOrderStatusInDB = async (id: string, status: string) => {
@@ -380,6 +424,7 @@ const getCustomerStatementFromDB = async (query: {
     .populate("products.group")
     .populate("products.subGroup")
     .populate("payments.bankId")
+    .populate("customerRequestedDiscount.givenBy", "name email role")
     .sort({ orderDate: -1 });
 
   // Payment Status ফিল্টার (Paid, Unpaid)
@@ -403,6 +448,7 @@ export const SalesOrderServices = {
   getSingleSalesOrderFromDB,
   updateSalesOrderIntoDB,
   addPaymentToSalesOrderInDB,
+  addCustomerRequestedDiscountToSalesOrderInDB,
   updateOrderStatusInDB,
   deleteSalesOrderFromDB,
   getCustomerStatementFromDB,

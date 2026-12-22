@@ -6,10 +6,7 @@ import { CustomerModel } from "../customers/customer.model.js";
 
 // Helper function to generate unique employee id (e.g. EMP-0001)
 const generateEmployeeId = async (): Promise<string> => {
-  const lastEmployee = await EmployeeModel.findOne(
-    {},
-    { id: 1 }
-  )
+  const lastEmployee = await EmployeeModel.findOne({}, { id: 1 })
     .sort({ createdAt: -1 })
     .lean();
 
@@ -27,30 +24,26 @@ const generateEmployeeId = async (): Promise<string> => {
 
 const validateAssignedCustomers = async (
   assignCustomers: Employee["assignCustomers"],
-  session?: mongoose.ClientSession
+  session?: mongoose.ClientSession,
 ) => {
   for (const assignedCustomer of assignCustomers) {
     const customer = await CustomerModel.findById(
-      assignedCustomer.customer
+      assignedCustomer.customer,
     ).session(session ?? null);
 
     if (!customer) {
-      throw new Error(
-        `Customer not found: ${assignedCustomer.customer}`
-      );
+      throw new Error(`Customer not found: ${assignedCustomer.customer}`);
     }
 
     if (customer.id !== assignedCustomer.customerId) {
       throw new Error(
-        `Customer ObjectId and Customer id do not match: ${assignedCustomer.customerId}`
+        `Customer ObjectId and Customer id do not match: ${assignedCustomer.customerId}`,
       );
     }
   }
 };
 
-const createEmployeeIntoDB = async (
-  employee: Employee
-) => {
+const createEmployeeIntoDB = async (employee: Employee) => {
   if (employee.assignCustomers && employee.assignCustomers.length > 0) {
     await validateAssignedCustomers(employee.assignCustomers);
   }
@@ -74,15 +67,13 @@ const createEmployeeIntoDB = async (
 
 const getAllEmployeesFromDB = async () => {
   const result = await EmployeeModel.find().populate(
-    "assignCustomers.customer"
+    "assignCustomers.customer",
   );
 
   return result;
 };
 
-const getSingleEmployeeFromDB = async (
-  id: string
-) => {
+const getSingleEmployeeFromDB = async (id: string) => {
   const result = await EmployeeModel.findOne({
     id,
   }).populate("assignCustomers.customer");
@@ -92,60 +83,56 @@ const getSingleEmployeeFromDB = async (
 
 const updateEmployeeIntoDB = async (
   id: string,
-  employee: Partial<Employee>
+  employee: Partial<Employee>,
 ) => {
   const session = await mongoose.startSession();
 
   try {
     let result = null;
     await session.withTransaction(async () => {
-      const existingEmployee =
-        await EmployeeModel.findOne({ id }).session(session);
+      const existingEmployee = await EmployeeModel.findOne({ id }).session(
+        session,
+      );
 
       if (!existingEmployee) {
         throw new Error("Employee not found");
       }
 
       if (employee.assignCustomers) {
-        await validateAssignedCustomers(
-          employee.assignCustomers,
-          session
-        );
+        await validateAssignedCustomers(employee.assignCustomers, session);
 
         const newCustomers = employee.assignCustomers || [];
         const oldCustomers = existingEmployee.assignCustomers || [];
 
-        const oldCustomerIds = oldCustomers.map(
-          (item) => (item.customer ? item.customer.toString() : "")
+        const oldCustomerIds = oldCustomers.map((item) =>
+          item.customer ? item.customer.toString() : "",
         );
 
-        const newCustomerIds = newCustomers.map(
-          (item) => (item.customer ? item.customer.toString() : "")
+        const newCustomerIds = newCustomers.map((item) =>
+          item.customer ? item.customer.toString() : "",
         );
 
         // 1. Release customers that were removed
         const removedCustomerIds = oldCustomerIds.filter(
-          (customerId) => customerId && !newCustomerIds.includes(customerId)
+          (customerId) => customerId && !newCustomerIds.includes(customerId),
         );
 
         for (const customerId of removedCustomerIds) {
           await CustomerModel.findByIdAndUpdate(
             customerId,
             { $set: { sr: null } },
-            { session }
+            { session },
           );
         }
 
         // 2. Assign new customers and update their sr reference
         for (const assignedCustomer of newCustomers) {
           const customerDoc = await CustomerModel.findById(
-            assignedCustomer.customer
+            assignedCustomer.customer,
           ).session(session);
 
           if (!customerDoc) {
-            throw new Error(
-              `Customer not found: ${assignedCustomer.customer}`
-            );
+            throw new Error(`Customer not found: ${assignedCustomer.customer}`);
           }
 
           customerDoc.sr = existingEmployee._id;
@@ -153,15 +140,11 @@ const updateEmployeeIntoDB = async (
         }
       }
 
-      result = await EmployeeModel.findOneAndUpdate(
-        { id },
-        employee,
-        {
-          new: true,
-          runValidators: true,
-          session,
-        }
-      );
+      result = await EmployeeModel.findOneAndUpdate({ id }, employee, {
+        new: true,
+        runValidators: true,
+        session,
+      });
     });
 
     result = await EmployeeModel.findOne({
@@ -174,15 +157,12 @@ const updateEmployeeIntoDB = async (
   }
 };
 
-const deleteSingleEmployeeFromDB = async (
-  id: string
-) => {
+const deleteSingleEmployeeFromDB = async (id: string) => {
   const session = await mongoose.startSession();
 
   try {
     await session.withTransaction(async () => {
-      const employee =
-        await EmployeeModel.findOne({ id }).session(session);
+      const employee = await EmployeeModel.findOne({ id }).session(session);
 
       if (!employee) {
         throw new Error("Employee not found");
@@ -194,15 +174,12 @@ const deleteSingleEmployeeFromDB = async (
           await CustomerModel.findByIdAndUpdate(
             item.customer,
             { $set: { sr: null } },
-            { session }
+            { session },
           );
         }
       }
 
-      await EmployeeModel.findOneAndDelete(
-        { id },
-        { session }
-      );
+      await EmployeeModel.findOneAndDelete({ id }, { session });
     });
 
     return true;
@@ -211,10 +188,61 @@ const deleteSingleEmployeeFromDB = async (
   }
 };
 
+// Advance / Loan Services
+const addAdvanceLoanIntoDB = async (
+  id: string,
+  payload: { amount: number; date: string; note?: string },
+) => {
+  const result = await EmployeeModel.findOneAndUpdate(
+    { id },
+    {
+      $push: {
+        advanceLoan: {
+          amount: payload.amount,
+          paidAmount: 0,
+          date: payload.date,
+          note: payload.note || "",
+          payments: [],
+        },
+      },
+    },
+    { new: true, runValidators: true },
+  ).populate("assignCustomers.customer");
+
+  return result;
+};
+
+const payAdvanceLoanIntoDB = async (
+  id: string,
+  loanId: string,
+  payload: { amount: number; date: string; note?: string },
+) => {
+  const result = await EmployeeModel.findOneAndUpdate(
+    { id, "advanceLoan._id": loanId },
+    {
+      $push: {
+        "advanceLoan.$.payments": {
+          amount: payload.amount,
+          date: payload.date,
+          note: payload.note || "",
+        },
+      },
+      $inc: {
+        "advanceLoan.$.paidAmount": payload.amount,
+      },
+    },
+    { new: true, runValidators: true },
+  ).populate("assignCustomers.customer");
+
+  return result;
+};
+
 export const EmployeeServices = {
   createEmployeeIntoDB,
   getAllEmployeesFromDB,
   getSingleEmployeeFromDB,
   updateEmployeeIntoDB,
   deleteSingleEmployeeFromDB,
+  addAdvanceLoanIntoDB,
+  payAdvanceLoanIntoDB,
 };

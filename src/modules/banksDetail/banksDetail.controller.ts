@@ -1,9 +1,13 @@
-import { Request, Response, NextFunction } from "express";
+import { Response, NextFunction } from "express";
+import { AuthRequest } from "../../middlewares/auth.middleware.js";
 import { BanksDetailServices } from "./banksDetail.service.js";
 
-const createBankDetail = async (req: Request, res: Response, next: NextFunction) => {
+const createBankDetail = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    const result = await BanksDetailServices.createBankDetailIntoDB(req.body);
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+    const result = await BanksDetailServices.createBankDetailIntoDB(req.body, req.user);
     return res.status(201).json({
       success: true,
       message: "Bank detail created successfully",
@@ -14,9 +18,12 @@ const createBankDetail = async (req: Request, res: Response, next: NextFunction)
   }
 };
 
-const getAllBankDetails = async (req: Request, res: Response, next: NextFunction) => {
+const getAllBankDetails = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    const result = await BanksDetailServices.getAllBankDetailsFromDB();
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+    const result = await BanksDetailServices.getAllBankDetailsFromDB(req.user, req.query);
     return res.status(200).json({
       success: true,
       message: "Bank details fetched successfully",
@@ -27,9 +34,12 @@ const getAllBankDetails = async (req: Request, res: Response, next: NextFunction
   }
 };
 
-const getSingleBankDetail = async (req: Request, res: Response, next: NextFunction) => {
+const getSingleBankDetail = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    const { id } = req.params;
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+    const id = String(req.params.id);
     const result = await BanksDetailServices.getSingleBankDetailFromDB(id);
     return res.status(200).json({
       success: true,
@@ -41,9 +51,12 @@ const getSingleBankDetail = async (req: Request, res: Response, next: NextFuncti
   }
 };
 
-const updateBankDetail = async (req: Request, res: Response, next: NextFunction) => {
+const updateBankDetail = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    const { id } = req.params;
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+    const id = String(req.params.id);
     const result = await BanksDetailServices.updateBankDetailIntoDB(id, req.body);
     return res.status(200).json({
       success: true,
@@ -55,9 +68,12 @@ const updateBankDetail = async (req: Request, res: Response, next: NextFunction)
   }
 };
 
-const deleteBankDetail = async (req: Request, res: Response, next: NextFunction) => {
+const deleteBankDetail = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
-    const { id } = req.params;
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+    const id = String(req.params.id);
     const result = await BanksDetailServices.deleteBankDetailFromDB(id);
     return res.status(200).json({
       success: true,

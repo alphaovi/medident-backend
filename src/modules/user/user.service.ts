@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import { UserModel } from "./user.model.js";
 import { IAssignableRole, IJwtPayload, IUser } from "./user.interface.js";
 import { sendEmail } from "../../utils/sendEmail.js";
+import { getJwtExpiresIn, getJwtSecret } from "../../app/config/jwt.js";
 
 const ASSIGNABLE_ROLES: IAssignableRole[] = ["admin", "manager", "user"];
 
@@ -18,11 +19,6 @@ const ALLOWED_FRONTEND_ORIGINS = [
   "https://www.medidentbd.com",
   "http://www.medidentbd.com",
 ];
-
-const getJwtSecret = () =>
-  process.env.JWT_SECRET || "medident_super_secret_hs256_key_2026";
-
-const getJwtExpiresIn = () => process.env.JWT_EXPIRES_IN || "7d";
 
 const cleanSingleUrl = (raw?: string | null): string | null => {
   if (!raw) return null;
@@ -57,7 +53,7 @@ const resolveFrontendOrigin = (clientOrigin?: string): string => {
 const signToken = (payload: IJwtPayload): string => {
   return jwt.sign(payload, getJwtSecret(), {
     algorithm: "HS256",
-    expiresIn: getJwtExpiresIn() as jwt.SignOptions["expiresIn"],
+    expiresIn: getJwtExpiresIn(),
   });
 };
 
@@ -309,6 +305,38 @@ const getAllUsersFromDB = async () => {
   return await UserModel.find().select("-password").sort({ createdAt: -1 });
 };
 
+const updateUserProfileInDB = async (
+  targetUserId: string,
+  payload: Partial<IUser>,
+  requester: IJwtPayload
+) => {
+  const isSelf = String(requester.userId) === String(targetUserId);
+  const isAdmin = requester.role === "admin";
+
+  if (!isSelf && !isAdmin) {
+    throw new Error("Forbidden: You can only update your own profile");
+  }
+
+  const user = await UserModel.findById(targetUserId);
+  if (!user) {
+    throw new Error("User not found");
+  }
+
+  if (payload.firstName !== undefined) user.firstName = payload.firstName.trim();
+  if (payload.lastName !== undefined) user.lastName = payload.lastName.trim();
+  if (payload.phone !== undefined) user.phone = payload.phone.trim();
+
+  if (payload.name !== undefined && payload.name.trim()) {
+    user.name = payload.name.trim();
+  } else if (payload.firstName !== undefined || payload.lastName !== undefined) {
+    const combined = `${user.firstName || ""} ${user.lastName || ""}`.trim();
+    if (combined) user.name = combined;
+  }
+
+  await user.save();
+  return await UserModel.findById(user._id).select("-password");
+};
+
 export const UserServices = {
   registerUserIntoDB,
   verifyAccountInDB,
@@ -318,4 +346,5 @@ export const UserServices = {
   loginUserIntoDB,
   getMeFromDB,
   getAllUsersFromDB,
+  updateUserProfileInDB,
 };

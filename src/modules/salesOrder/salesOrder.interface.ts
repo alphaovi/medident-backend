@@ -34,34 +34,21 @@ export type IPaymentHistory = {
   receipt?: string | null;
 };
 
-<<<<<<< HEAD
-export interface ISaleOrderItem {
-  state: string;
-  customer: Types.ObjectId | string;
-  group: string;
-  subGroup: string;
-  product: Types.ObjectId | string;
-  quantity: number;
-  unitPrice: number;
-  discountType: DiscountType;
-  discountValue: number;
-  discountAmount: number;    
-  totalPrice: number;        
-  afterDiscount: number;     
-}
+export type ICustomerRequestedDiscount = {
+  amount: number;
+  givenBy: Schema.Types.ObjectId;
+  date: Date;
+};
 
-export type SaleOrder = {
-  stateOrRegion: string;
-  customer: Types.ObjectId;
-=======
 export type ISaleOrder = Document & {
   stateOrRegion: string;
   customer: Schema.Types.ObjectId;
->>>>>>> main
   orderDate: Date;
   products: ISaleOrderItem[];
   generalDiscountType: "percentage" | "fixed";
   generalDiscountValue: number;
+  customerRequestedDiscount: ICustomerRequestedDiscount[];
+  customerRequestedDiscountTotal: number;
   subtotal: number;
   grandTotal: number;
   paidAmount: number;

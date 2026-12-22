@@ -1,6 +1,20 @@
-import { Document, Schema } from "mongoose";
+import { Document, Schema, Types } from "mongoose";
 
-export type IBankTransactionType = "deposit" | "transfer_in" | "transfer_out";
+export type IBankTransactionType =
+  | "deposit"
+  | "transfer_in"
+  | "transfer_out"
+  | "expense"
+  | "expense_refund"
+  | "asset_purchase"
+  | "asset_sell"
+  | "asset_liability_paid"
+  | "asset_liability_refund"
+  | "liability_in"
+  | "liability_paid"
+  | "equity_in"
+  | "equity_out";
+
 export type IBankTransactionDirection = "in" | "out";
 
 export type IBankTransaction = {
@@ -16,12 +30,16 @@ export type IBankTransaction = {
 };
 
 export type IBanksDetail = Document & {
+  user: Types.ObjectId;
   bankName: string;
   accountNo?: string;
   accountName: string;
   branch?: string;
   details?: string;
   isActive?: boolean;
+  openingBalance?: number;
   currentBalance: number;
   transactions: IBankTransaction[];
 };
+
+export type IBankDetail = IBanksDetail;

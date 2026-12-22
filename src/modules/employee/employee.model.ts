@@ -17,7 +17,64 @@ const AssignCustomerSchema = new Schema(
   },
   {
     _id: false,
-  }
+  },
+);
+
+const AdvanceLoanPaymentSchema = new Schema(
+  {
+    amount: {
+      type: Number,
+      required: [true, "Payment amount is required"],
+      min: [0.01, "Payment amount must be greater than 0"],
+    },
+    date: {
+      type: String,
+      required: [true, "Payment date is required"],
+      trim: true,
+    },
+    note: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+  },
+  {
+    _id: true,
+    timestamps: true,
+  },
+);
+
+const AdvanceLoanSchema = new Schema(
+  {
+    amount: {
+      type: Number,
+      required: [true, "Loan amount is required"],
+      min: [0.01, "Loan amount must be greater than 0"],
+    },
+    paidAmount: {
+      type: Number,
+      default: 0,
+      min: [0, "Paid amount cannot be negative"],
+    },
+    date: {
+      type: String,
+      required: [true, "Loan date is required"],
+      trim: true,
+    },
+    note: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    payments: {
+      type: [AdvanceLoanPaymentSchema],
+      default: [],
+    },
+  },
+  {
+    _id: true,
+    timestamps: true,
+  },
 );
 
 const EmployeeSchema = new Schema<Employee>(
@@ -68,10 +125,15 @@ const EmployeeSchema = new Schema<Employee>(
       type: [AssignCustomerSchema],
       default: [],
     },
+
+    advanceLoan: {
+      type: [AdvanceLoanSchema],
+      default: [],
+    },
   },
   {
     timestamps: true,
-  }
+  },
 );
 
 export const EmployeeModel = model<Employee>("Employee", EmployeeSchema);
