@@ -17,6 +17,16 @@ router.post(
 );
 
 router.get("/", verifyJWT, BanksDetailControllers.getAllBankDetails);
+router.get(
+  "/all-transactions",
+  verifyJWT,
+  BanksDetailControllers.getAllBankTransactions
+);
+router.get(
+  "/:id/transactions",
+  verifyJWT,
+  BanksDetailControllers.getBankTransactions
+);
 router.get("/:id", verifyJWT, BanksDetailControllers.getSingleBankDetail);
 
 router.patch(

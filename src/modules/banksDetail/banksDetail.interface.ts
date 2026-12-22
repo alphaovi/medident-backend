@@ -39,7 +39,6 @@ export type IBanksDetail = Document & {
   isActive?: boolean;
   openingBalance?: number;
   currentBalance: number;
-  transactions: IBankTransaction[];
 };
 
 export type IBankDetail = IBanksDetail;

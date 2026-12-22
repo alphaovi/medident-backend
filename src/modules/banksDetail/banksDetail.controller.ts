@@ -51,6 +51,41 @@ const getSingleBankDetail = async (req: AuthRequest, res: Response, next: NextFu
   }
 };
 
+const getBankTransactions = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+    const id = String(req.params.id);
+    const result = await BanksDetailServices.getBankTransactionsFromDB(id, req.query);
+    return res.status(200).json({
+      success: true,
+      message: "Bank transactions fetched successfully",
+      meta: result.meta,
+      data: result.data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getAllBankTransactions = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+    const result = await BanksDetailServices.getAllBankTransactionsFromDB(req.user, req.query);
+    return res.status(200).json({
+      success: true,
+      message: "All bank transactions fetched successfully",
+      meta: result.meta,
+      data: result.data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const updateBankDetail = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     if (!req.user) {
@@ -89,6 +124,8 @@ export const BanksDetailControllers = {
   createBankDetail,
   getAllBankDetails,
   getSingleBankDetail,
+  getBankTransactions,
+  getAllBankTransactions,
   updateBankDetail,
   deleteBankDetail,
 };

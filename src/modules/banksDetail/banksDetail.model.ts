@@ -7,6 +7,7 @@ const bankTransactionSchema = new Schema<IBankTransaction>(
       type: Schema.Types.ObjectId,
       ref: "BanksDetail",
       required: true,
+      index: true,
     },
     type: {
       type: String,
@@ -33,7 +34,7 @@ const bankTransactionSchema = new Schema<IBankTransaction>(
       required: true,
     },
     amount: { type: Number, required: true },
-    date: { type: Date, default: Date.now },
+    date: { type: Date, default: Date.now, index: true },
     fromAccount: {
       type: Schema.Types.ObjectId,
       ref: "BanksDetail",
@@ -47,7 +48,17 @@ const bankTransactionSchema = new Schema<IBankTransaction>(
     referenceId: { type: Schema.Types.ObjectId, default: null },
     note: { type: String, default: "", trim: true },
   },
-  { _id: true }
+  {
+    timestamps: true,
+  }
+);
+
+// Fast query index for bank ledger / statement
+bankTransactionSchema.index({ bankAccount: 1, date: -1, createdAt: -1 });
+
+export const BankTransactionModel = model<IBankTransaction>(
+  "BankTransaction",
+  bankTransactionSchema
 );
 
 const banksDetailSchema = new Schema<IBanksDetail>(
@@ -72,7 +83,6 @@ const banksDetailSchema = new Schema<IBanksDetail>(
     details: { type: String, default: "", trim: true },
     isActive: { type: Boolean, default: true },
     currentBalance: { type: Number, default: 0 },
-    transactions: { type: [bankTransactionSchema], default: [] },
   },
   {
     timestamps: true,
