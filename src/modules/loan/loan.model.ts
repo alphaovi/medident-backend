@@ -56,4 +56,7 @@ const LoanSchema = new Schema<ILoan>(
   { timestamps: true }
 );
 
+LoanSchema.index({ createdAt: -1 });
+LoanSchema.index({ status: 1, loanType: 1 });
+
 export const Loan = model<ILoan>("Loan", LoanSchema);

@@ -89,9 +89,10 @@ const getAllLoansFromDB = async (query: Record<string, unknown> = {}) => {
     .populate("employee", "name email phone")
     .populate("givenByUser", "name email")
     .populate("bankAccount", "bankName accountName accountNo currentBalance")
-    .populate("paymentHistory.receivedByUser", "name email")
-    .populate("paymentHistory.bankAccount", "bankName accountName accountNo")
-    .sort({ createdAt: -1 });
+    .populate("paymentHistory.receivedByUser", "name")
+    .populate("paymentHistory.bankAccount", "bankName accountName")
+    .sort({ createdAt: -1 })
+    .lean();
 };
 
 const getSingleLoanFromDB = async (id: string) => {
@@ -99,8 +100,9 @@ const getSingleLoanFromDB = async (id: string) => {
     .populate("employee", "name email phone")
     .populate("givenByUser", "name email")
     .populate("bankAccount", "bankName accountName accountNo currentBalance")
-    .populate("paymentHistory.receivedByUser", "name email")
-    .populate("paymentHistory.bankAccount", "bankName accountName accountNo");
+    .populate("paymentHistory.receivedByUser", "name")
+    .populate("paymentHistory.bankAccount", "bankName accountName")
+    .lean();
 
   if (!loan) throw new Error("Loan not found!");
   return loan;
