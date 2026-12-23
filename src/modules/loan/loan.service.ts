@@ -1,8 +1,10 @@
 import mongoose from "mongoose";
-import { Loan } from "./loan.model";
-import { ILoan, ILoanPayment } from "./loan.interface";
-import { BanksDetail } from "../banksDetail/banksDetail.model";
-import { BankTransaction } from "../banksDetail/bankTransaction.model";
+import { Loan } from "./loan.model.js";
+import { ILoan, ILoanPayment } from "./loan.interface.js";
+import {
+  BanksDetailModel,
+  BankTransactionModel,
+} from "../banksDetail/banksDetail.model.js";
 
 const generateLoanCode = () => {
   const random = Math.floor(100000 + Math.random() * 900000);
@@ -14,7 +16,9 @@ const createLoanIntoDB = async (payload: Partial<ILoan>) => {
   session.startTransaction();
 
   try {
-    const bank = await BanksDetail.findById(payload.bankAccount).session(session);
+    const bank = await BanksDetailModel.findById(payload.bankAccount).session(
+      session
+    );
     if (!bank) {
       throw new Error("Selected bank account not found!");
     }
@@ -48,18 +52,19 @@ const createLoanIntoDB = async (payload: Partial<ILoan>) => {
     bank.currentBalance = Number(bank.currentBalance) - loanAmount;
     await bank.save({ session });
 
-    // ৩. BankTransaction কালেকশনে ডেবিট এন্ট্রি
-    await BankTransaction.create(
+    // ৩. BankTransactionModel কালেকশনে আউট (out) এন্ট্রি
+    await BankTransactionModel.create(
       [
         {
           bankAccount: bank._id,
-          type: "debit",
+          type: "loan",
+          direction: "out",
           amount: loanAmount,
-          balanceAfter: bank.currentBalance,
-          referenceType: "loan",
-          referenceId: createdLoan._id,
-          description: `Loan given to ${createdLoan.borrowerName} (${createdLoan.loanType}) - ${loanCode}`,
           date: createdLoan.date || new Date(),
+          fromAccount: bank._id,
+          toAccount: null,
+          referenceId: createdLoan._id,
+          note: `Loan given to ${createdLoan.borrowerName} (${createdLoan.loanType}) - ${loanCode}`,
         },
       ],
       { session }
@@ -143,9 +148,7 @@ const addLoanPaymentIntoDB = async (
       throw new Error("Payment amount must be greater than 0!");
     }
     if (payAmount > loan.dueAmount) {
-      throw new Error(
-        `Payment cannot exceed due amount (৳${loan.dueAmount})!`
-      );
+      throw new Error(`Payment cannot exceed due amount (৳${loan.dueAmount})!`);
     }
 
     // ১. লোনের পেমেন্ট হিস্ট্রি ও ডিউ আপডেট
@@ -162,9 +165,9 @@ const addLoanPaymentIntoDB = async (
     loan.status = loan.dueAmount === 0 ? "Paid" : "Running";
     await loan.save({ session });
 
-    // ২. যদি ব্যাংক অ্যাকাউন্ট সিলেক্ট করা থাকে তবে ব্যালেন্স যোগ + BankTransaction এন্ট্রি
+    // ২. যদি ব্যাংক অ্যাকাউন্ট সিলেক্ট করা থাকে তবে ব্যালেন্স যোগ + BankTransactionModel এন্ট্রি
     if (paymentPayload.bankAccount) {
-      const bank = await BanksDetail.findById(
+      const bank = await BanksDetailModel.findById(
         paymentPayload.bankAccount
       ).session(session);
       if (!bank) throw new Error("Deposit bank account not found!");
@@ -172,19 +175,20 @@ const addLoanPaymentIntoDB = async (
       bank.currentBalance = Number(bank.currentBalance) + payAmount;
       await bank.save({ session });
 
-      await BankTransaction.create(
+      await BankTransactionModel.create(
         [
           {
             bankAccount: bank._id,
-            type: "credit",
+            type: "loan_repayment",
+            direction: "in",
             amount: payAmount,
-            balanceAfter: bank.currentBalance,
-            referenceType: "loan_repayment",
-            referenceId: loan._id,
-            description: `Loan repayment from ${loan.borrowerName} - ${loan.loanCode}`,
             date: paymentPayload.date
               ? new Date(paymentPayload.date)
               : new Date(),
+            fromAccount: null,
+            toAccount: bank._id,
+            referenceId: loan._id,
+            note: `Loan repayment from ${loan.borrowerName} - ${loan.loanCode}`,
           },
         ],
         { session }

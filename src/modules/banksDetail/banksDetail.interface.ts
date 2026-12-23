@@ -13,7 +13,9 @@ export type IBankTransactionType =
   | "liability_in"
   | "liability_paid"
   | "equity_in"
-  | "equity_out";
+  | "equity_out"
+  | "loan"
+  | "loan_repayment";
 
 export type IBankTransactionDirection = "in" | "out";
 

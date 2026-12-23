@@ -25,6 +25,8 @@ const bankTransactionSchema = new Schema<IBankTransaction>(
         "liability_paid",
         "equity_in",
         "equity_out",
+        "loan",
+        "loan_repayment",
       ],
       required: true,
     },
