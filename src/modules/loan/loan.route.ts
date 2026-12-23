@@ -1,7 +1,7 @@
 import express from "express";
-import { LoanController } from "./loan.controller";
-import validateRequest from "../../middlewares/validateRequest";
-import { LoanValidation } from "./loan.validation";
+import { LoanController } from "./loan.controller.js";
+import validateRequest from "../../middlewares/validateRequest.js";
+import { LoanValidation } from "./loan.validation.js";
 
 const router = express.Router();
 

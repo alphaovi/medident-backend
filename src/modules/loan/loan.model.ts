@@ -1,5 +1,5 @@
 import { Schema, model } from "mongoose";
-import { ILoan, ILoanPayment } from "./loan.interface";
+import { ILoan, ILoanPayment } from "./loan.interface.js";
 
 const LoanPaymentSchema = new Schema<ILoanPayment>(
   {

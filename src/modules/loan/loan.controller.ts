@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { LoanService } from "./loan.service";
+import { LoanService } from "./loan.service.js";
 
 const createLoan = async (req: Request, res: Response) => {
   try {
