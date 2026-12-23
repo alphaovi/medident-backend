@@ -69,6 +69,7 @@ app.use("/api/v1/assets", AssetsRoutes);
 app.use("/api/v1/assets-group", AssetsGroupRoutes);
 app.use("/api/v1/assets-sub-group", AssetsSubGroupRoutes);
 app.use("/api/v1/assets-sell", AssetsSellRoutes);
+app.use("/api/v1/assets-sell", AssetsSellRoutes);
 
 // Liability Routes (Singular path matching Frontend Service)
 app.use("/api/v1/liability-group", LiabilityGroupRoutes);
