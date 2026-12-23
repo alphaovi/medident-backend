@@ -32,6 +32,7 @@ import { ExpenseLiabilityRoutes } from "./modules/expenseLiability/expenseLiabil
 import { AssetLiabilityRoutes } from "./modules/assetLiability/assetLiability.route.js";
 import { EquityRoutes } from "./modules/equity/equity.route.js";
 import { FinancialReportRoutes } from "./modules/financialReport/financialReport.route.js";
+import { LoanRoutes } from "./modules/loan/loan.route.js";
 
 const app: Application = express();
 
@@ -69,7 +70,7 @@ app.use("/api/v1/assets", AssetsRoutes);
 app.use("/api/v1/assets-group", AssetsGroupRoutes);
 app.use("/api/v1/assets-sub-group", AssetsSubGroupRoutes);
 app.use("/api/v1/assets-sell", AssetsSellRoutes);
-app.use("/api/v1/assets-sell", AssetsSellRoutes);
+app.use("/api/v1/loans", LoanRoutes);
 
 // Liability Routes (Singular path matching Frontend Service)
 app.use("/api/v1/liability-group", LiabilityGroupRoutes);
